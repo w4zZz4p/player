@@ -161,15 +161,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
               onChanged: app.setPreferredQuality,
             ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Platform view video output'),
-              subtitle: const Text('On by default. Turn off to use texture output if the '
-                  'video shows black or stutters on your device.'),
-              value: app.platformViewVideo,
-              onChanged: app.setPlatformViewVideo,
-            ),
             const Divider(height: 32),
             Text('Translators priority', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),

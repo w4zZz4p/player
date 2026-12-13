@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 /// Small bridge to Android (see MainActivity.kt).
 class Native {
   static const _ch = MethodChannel('rezka/native');
+  static MethodChannel get channel => _ch;
 
   /// All cookies (incl. HttpOnly) the WebView holds for [url].
   static Future<String> getCookies(String url) async =>

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/api.dart';
 import '../main.dart';
-import '../screens/player_screen.dart';
+import '../native_player.dart';
 import '../theme.dart';
 import 'common.dart';
 
@@ -28,18 +28,16 @@ Future<void> startPlayback(
     ),
   );
   if (choice == null || !context.mounted) return;
-  await Navigator.of(context).push(MaterialPageRoute(
-    builder: (_) => PlayerScreen(
-      api: api,
-      translatorId: translatorId,
-      season: season,
-      episode: episode,
-      playlist: playlist,
-      resumeMs: resumeMs,
-      initialStream: choice.$1,
-      initialQuality: choice.$2,
-    ),
-  ));
+  await NativePlayer.start(
+    api: api,
+    stream: choice.$1,
+    quality: choice.$2,
+    translatorId: translatorId,
+    season: season,
+    episode: episode,
+    playlist: playlist,
+    resumeMs: resumeMs,
+  );
 }
 
 int qualityRank(String q) => int.tryParse(RegExp(r'\d+').firstMatch(q)?.group(0) ?? '') ?? 0;

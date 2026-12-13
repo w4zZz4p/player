@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'app_state.dart';
+import 'native_player.dart';
 import 'theme.dart';
 import 'screens/home_screen.dart';
 
@@ -20,6 +21,7 @@ void main() {
                 style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
           ),
         );
+    NativePlayer.init();
     // Draw the first frame immediately; settings load behind a spinner.
     runApp(const RezkaApp());
   }, (error, stack) => debugPrint('Uncaught: $error\n$stack'));

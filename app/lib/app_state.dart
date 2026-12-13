@@ -110,14 +110,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Video surface: true = Android platform view (default; composites
-  /// correctly in APK runners like macapk), false = Flutter texture.
-  bool get platformViewVideo => _prefs.getString('videoView') != 'texture';
-  Future<void> setPlatformViewVideo(bool v) async {
-    await _prefs.setString('videoView', v ? 'platform' : 'texture');
-    notifyListeners();
-  }
-
   static int _qualityRank(String q) =>
       int.tryParse(RegExp(r'\d+').firstMatch(q)?.group(0) ?? '') ?? 0;
 

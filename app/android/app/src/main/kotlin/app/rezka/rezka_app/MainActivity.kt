@@ -8,12 +8,18 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        /** Used by PlayerActivity to talk to Dart while it is in front. */
+        var channel: MethodChannel? = null
+    }
+
     private fun prefs() = getSharedPreferences("rezka_settings", MODE_PRIVATE)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rezka/native")
-            .setMethodCallHandler { call, result ->
+        val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rezka/native")
+        channel = ch
+        ch.setMethodCallHandler { call, result ->
                 when (call.method) {
                     // All cookies (incl. HttpOnly) the WebView holds for a url.
                     "getCookies" -> {
@@ -47,6 +53,18 @@ class MainActivity : FlutterActivity() {
                     "prefsRemove" -> {
                         prefs().edit().remove(call.argument<String>("key")).apply()
                         result.success(null)
+                    }
+                    // Native full-screen player (see PlayerActivity).
+                    "openPlayer" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val args = call.arguments as? Map<String, Any?>
+                        if (args == null) {
+                            result.error("BAD_ARGS", "payload missing", null)
+                        } else {
+                            startActivity(Intent(this, PlayerActivity::class.java)
+                                .putExtra("payload", HashMap(args)))
+                            result.success(null)
+                        }
                     }
                     // Hand a video url to an external player app.
                     "openVideo" -> {

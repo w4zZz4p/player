@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:rezka_app/api/api.dart';
-import 'package:rezka_app/screens/player_screen.dart' show parseVtt;
 
 void main() {
   const plain = '[360p]https://cdn.test/a/360.mp4:hls:manifest.m3u8 or https://cdn.test/a/360.mp4,'
@@ -87,13 +86,5 @@ void main() {
     final m = RezkaClient.parseSetCookie(
         'dle_user_id=123; expires=Wed, 21 Oct 2026 07:28:00 GMT; path=/, dle_password=abc; path=/');
     expect(m, {'dle_user_id': '123', 'dle_password': 'abc'});
-  });
-
-  test('vtt parsing', () {
-    final subs = parseVtt('WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.500\n<i>Hello</i>\n\n'
-        '00:01:00.000 --> 00:01:02.000\nWorld\n');
-    expect(subs, hasLength(2));
-    expect(subs[0].text, 'Hello');
-    expect(subs[1].start, const Duration(minutes: 1));
   });
 }
