@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -27,7 +28,7 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Dbg.log("Main onCreate build=${Dbg.BUILD}")
-        window.decorView.post { watchFlutterSurface() }
+        window.decorView.postDelayed({ watchFlutterSurface() }, 1500)
     }
 
     override fun getRenderMode(): RenderMode {
@@ -59,8 +60,28 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun flutterSurface(): FlutterSurfaceView? =
-        findView(window.decorView) { it is FlutterSurfaceView } as? FlutterSurfaceView
+    private fun isFlutterSurface(v: View) =
+        v is FlutterSurfaceView || v.javaClass.name.endsWith("FlutterSurfaceView")
+
+    private fun flutterSurface(): SurfaceView? {
+        val roots = listOfNotNull(
+            findViewById<View>(FlutterActivity.FLUTTER_VIEW_ID),
+            findViewById<View>(android.R.id.content),
+            window.decorView,
+            window.decorView.rootView,
+        )
+        for (r in roots) {
+            (findView(r, ::isFlutterSurface) as? SurfaceView)?.let { return it }
+        }
+        return null
+    }
+
+    private fun dumpTree(v: View, depth: Int = 0) {
+        if (depth > 6) return
+        Dbg.log("tree ${"  ".repeat(depth)}${v.javaClass.name} id=${v.id} " +
+            "attached=${v.isAttachedToWindow} vis=${v.visibility} ${v.width}x${v.height}")
+        if (v is ViewGroup) for (i in 0 until v.childCount) dumpTree(v.getChildAt(i), depth + 1)
+    }
 
     private fun surfaceState(): String {
         val sv = flutterSurface() ?: return "flutterSurface=none"
@@ -72,7 +93,8 @@ class MainActivity : FlutterActivity() {
     /** Logs Flutter surface callbacks and whether Flutter is drawing frames. */
     private fun watchFlutterSurface() {
         val sv = flutterSurface()
-        Dbg.log("watch: ${surfaceState()}")
+        Dbg.log("watch: ${surfaceState()} flutterViewById=${findViewById<View>(FlutterActivity.FLUTTER_VIEW_ID)?.javaClass?.name}")
+        dumpTree(window.decorView)
         sv?.holder?.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(h: SurfaceHolder) = Dbg.log("flutter surfaceCreated")
             override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) =
@@ -87,7 +109,11 @@ class MainActivity : FlutterActivity() {
 
     private fun reattachFlutterSurface() {
         val sv = flutterSurface()
-        if (sv == null) { Dbg.log("reattach: no FlutterSurfaceView"); return }
+        if (sv == null) {
+            Dbg.log("reattach: no FlutterSurfaceView")
+            dumpTree(window.decorView)
+            return
+        }
         val parent = sv.parent as? ViewGroup
         if (parent == null) { Dbg.log("reattach: no parent"); return }
         val index = parent.indexOfChild(sv)
@@ -165,6 +191,7 @@ class MainActivity : FlutterActivity() {
                         } else {
                             playerOpened = true
                             Dbg.log("openPlayer ${surfaceState()}")
+                            dumpTree(window.decorView)
                             startActivity(Intent(this, PlayerActivity::class.java)
                                 .putExtra("payload", HashMap(args)))
                             result.success(null)
