@@ -156,6 +156,7 @@ class PlayerActivity : Activity() {
             .setSeekForwardIncrementMs(10_000)
             .build()
         playerView.player = player
+        Dbg.log("Player video surface: ${playerView.videoSurfaceView?.javaClass?.name}")
         player.addListener(playerListener)
 
         bindControls()
