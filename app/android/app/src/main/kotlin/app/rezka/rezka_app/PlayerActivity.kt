@@ -118,6 +118,7 @@ class PlayerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Dbg.log("Player onCreate build=${Dbg.BUILD}")
         setContentView(R.layout.activity_player)
         hideSystemBars()
 
@@ -169,7 +170,12 @@ class PlayerActivity : Activity() {
         setControls(true)
     }
 
+    override fun onStart() { super.onStart(); Dbg.log("Player onStart") }
+    override fun onResume() { super.onResume(); Dbg.log("Player onResume") }
+    override fun onPause() { Dbg.log("Player onPause finishing=$isFinishing"); super.onPause() }
+
     override fun onStop() {
+        Dbg.log("Player onStop finishing=$isFinishing")
         super.onStop()
         if (::player.isInitialized && !closed) {
             player.pause()
@@ -178,6 +184,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        Dbg.log("Player onDestroy")
         handler.removeCallbacksAndMessages(null)
         if (::player.isInitialized) {
             if (!closed) sendClosed()
@@ -190,6 +197,7 @@ class PlayerActivity : Activity() {
     override fun onBackPressed() = close()
 
     private fun close() {
+        Dbg.log("Player close() closed=$closed")
         if (closed) return
         sendClosed()
         player.pause()

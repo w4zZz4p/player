@@ -2,12 +2,15 @@ package app.rezka.rezka_app
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
+import android.view.SurfaceHolder
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterSurfaceView
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
@@ -20,24 +23,81 @@ class MainActivity : FlutterActivity() {
 
     private var playerOpened = false
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Dbg.log("Main onCreate build=${Dbg.BUILD}")
+        window.decorView.post { watchFlutterSurface() }
+    }
+
+    override fun onStart() { super.onStart(); Dbg.log("Main onStart") }
+    override fun onRestart() { super.onRestart(); Dbg.log("Main onRestart") }
+    override fun onPause() { Dbg.log("Main onPause"); super.onPause() }
+    override fun onStop() { Dbg.log("Main onStop"); super.onStop() }
+    override fun onDestroy() { Dbg.log("Main onDestroy"); super.onDestroy() }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        Dbg.log("Main focus=$hasFocus ${surfaceState()}")
+    }
+
     override fun onResume() {
         super.onResume()
+        Dbg.log("Main onResume playerOpened=$playerOpened ${surfaceState()}")
         if (playerOpened) {
             playerOpened = false
             // macapk moves its renderer to the player's video surface and does
             // not move it back when this activity returns (blank, frozen UI).
-            // Re-attaching Flutter's SurfaceView makes it pick it up again.
+            // Re-attaching Flutter's SurfaceView should make it pick it up again.
             window.decorView.post { reattachFlutterSurface() }
         }
     }
 
+    private fun flutterSurface(): FlutterSurfaceView? =
+        findView(window.decorView) { it is FlutterSurfaceView } as? FlutterSurfaceView
+
+    private fun surfaceState(): String {
+        val sv = flutterSurface() ?: return "flutterSurface=none"
+        val surf = sv.holder.surface
+        return "flutterSurface attached=${sv.isAttachedToWindow} vis=${sv.visibility} " +
+            "size=${sv.width}x${sv.height} valid=${surf?.isValid}"
+    }
+
+    /** Logs Flutter surface callbacks and whether Flutter is drawing frames. */
+    private fun watchFlutterSurface() {
+        val sv = flutterSurface()
+        Dbg.log("watch: ${surfaceState()}")
+        sv?.holder?.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(h: SurfaceHolder) = Dbg.log("flutter surfaceCreated")
+            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) =
+                Dbg.log("flutter surfaceChanged ${w}x$hh")
+            override fun surfaceDestroyed(h: SurfaceHolder) = Dbg.log("flutter surfaceDestroyed")
+        })
+        flutterEngine?.renderer?.addIsDisplayingFlutterUiListener(object : FlutterUiDisplayListener {
+            override fun onFlutterUiDisplayed() = Dbg.log("flutter UI displayed")
+            override fun onFlutterUiNoLongerDisplayed() = Dbg.log("flutter UI no longer displayed")
+        })
+    }
+
     private fun reattachFlutterSurface() {
-        val sv = findView(window.decorView) { it is FlutterSurfaceView } ?: return
-        val parent = sv.parent as? ViewGroup ?: return
+        val sv = flutterSurface()
+        if (sv == null) { Dbg.log("reattach: no FlutterSurfaceView"); return }
+        val parent = sv.parent as? ViewGroup
+        if (parent == null) { Dbg.log("reattach: no parent"); return }
         val index = parent.indexOfChild(sv)
+        Dbg.log("reattach: before ${surfaceState()} parent=${parent.javaClass.simpleName} index=$index")
         val lp = sv.layoutParams
         parent.removeViewAt(index)
         parent.addView(sv, index, lp)
+        Dbg.log("reattach: re-added ${surfaceState()}")
+        window.decorView.postDelayed({
+            Dbg.log("reattach: +700ms ${surfaceState()}")
+            if (sv.holder.surface?.isValid != true) {
+                Dbg.log("reattach: surface still invalid, toggling visibility")
+                sv.visibility = View.GONE
+                sv.visibility = View.VISIBLE
+                window.decorView.postDelayed({ Dbg.log("reattach: after toggle ${surfaceState()}") }, 700)
+            }
+        }, 700)
     }
 
     private fun findView(v: View, match: (View) -> Boolean): View? {
@@ -97,6 +157,7 @@ class MainActivity : FlutterActivity() {
                             result.error("BAD_ARGS", "payload missing", null)
                         } else {
                             playerOpened = true
+                            Dbg.log("openPlayer ${surfaceState()}")
                             startActivity(Intent(this, PlayerActivity::class.java)
                                 .putExtra("payload", HashMap(args)))
                             result.success(null)
