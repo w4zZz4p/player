@@ -110,6 +110,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Video surface: false = texture (default), true = Android platform view.
+  bool get platformViewVideo => _prefs.getString('videoView') == 'platform';
+  Future<void> setPlatformViewVideo(bool v) async {
+    await _prefs.setString('videoView', v ? 'platform' : 'texture');
+    notifyListeners();
+  }
+
   static int _qualityRank(String q) =>
       int.tryParse(RegExp(r'\d+').firstMatch(q)?.group(0) ?? '') ?? 0;
 

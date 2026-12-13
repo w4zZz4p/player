@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:video_player/video_player.dart';
@@ -20,9 +21,11 @@ class Cue {
   const Cue(this.start, this.end, this.text);
 }
 
-/// Full-screen Netflix-style player.
+/// Full-screen player.
 ///
-/// Back works through the on-screen arrow, the Android back button and Esc.
+/// Every way out (window back arrow / Android back, the on-screen arrow, Esc)
+/// goes through [_close], which removes and disposes the video before the page
+/// is popped, so no stale video surface is left covering the previous screen.
 class PlayerScreen extends StatefulWidget {
   final HdRezkaApi api;
   final int? translatorId;
@@ -60,6 +63,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Object? error;
   bool loading = true;
   double speed = 1.0;
+  bool fill = false; // zoom to fill vs fit
+
+  // Sleep timer: minutes left, or -1 = stop at end of this video.
+  Timer? _sleepTimer;
+  DateTime? _sleepAt;
+  bool _sleepAtEnd = false;
 
   VideoPlayerController? _video;
   Timer? _saveTimer;
@@ -77,7 +86,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     super.initState();
     season = widget.season;
     episode = widget.episode;
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _keepOn(true);
     if (widget.initialStream != null) {
       stream = widget.initialStream;
@@ -93,30 +101,52 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void dispose() {
     _saveTimer?.cancel();
     _hideTimer?.cancel();
-    _saveProgress();
-    _video?.removeListener(_onTick);
-    _video?.dispose();
+    _sleepTimer?.cancel();
+    if (_video != null) {
+      _saveProgress();
+      _video!.removeListener(_onTick);
+      _video!.dispose();
+      _video = null;
+    }
     _focus.dispose();
     _keepOn(false);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
 
-  void _keepOn(bool on) {
-    Native.keepScreenOn(on).catchError((_) {});
+  void _keepOn(bool on) => Native.keepScreenOn(on).catchError((_) {});
+
+  // ------------------------------------------------------------------- close
+
+  Future<void> _close() async {
+    if (_closing) return;
+    _closing = true;
+    _saveProgress();
+    _hideTimer?.cancel();
+    final v = _video;
+    // 1) stop and take the video off screen
+    setState(() => _video = null);
+    v?.removeListener(_onTick);
+    await v?.pause().catchError((_) {});
+    // 2) let a frame without the video render, then release the player
+    await SchedulerBinding.instance.endOfFrame;
+    await v?.dispose().catchError((_) {});
+    await SchedulerBinding.instance.endOfFrame;
+    // 3) leave
+    if (mounted) Navigator.of(context).pop();
   }
 
   // ------------------------------------------------------------------- state
 
   void _saveProgress() {
-    final pos = _video?.value.position.inMilliseconds ?? 0;
+    final v = _video;
+    if (v == null || !v.value.isInitialized) return;
     app.saveProgress(
       api.url,
       WatchProgress(
         translatorId: stream?.translatorId ?? widget.translatorId,
         season: season,
         episode: episode,
-        positionMs: pos,
+        positionMs: v.value.position.inMilliseconds,
       ),
     );
   }
@@ -132,14 +162,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
         episode: episode,
         translation: widget.translatorId,
       );
+      if (_closing) return;
       stream = s;
       quality = (quality != null && s.videos.containsKey(quality))
           ? quality
           : app.pickQuality(s.qualities);
       if (subtitleCode != null && !s.subtitles.subtitles.containsKey(subtitleCode)) {
         subtitleCode = null;
-        cues = const [];
       }
+      cues = const [];
       await _open(Duration(milliseconds: resumeMs));
     } catch (e) {
       if (mounted) {
@@ -153,19 +184,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// (Re)opens the current stream/quality at [startAt].
   Future<void> _open(Duration startAt) async {
+    if (_closing) return;
     setState(() {
       loading = true;
       error = null;
     });
     final old = _video;
-    _video = null;
-    old?.removeListener(_onTick);
-    await old?.dispose();
+    if (old != null) {
+      setState(() => _video = null);
+      old.removeListener(_onTick);
+      await SchedulerBinding.instance.endOfFrame;
+      await old.dispose();
+    }
     try {
       final link = stream!.videos[quality]!.first;
       final video = VideoPlayerController.networkUrl(
         Uri.parse(link),
         httpHeaders: {'User-Agent': app.userAgent},
+        viewType: app.platformViewVideo ? VideoViewType.platformView : VideoViewType.textureView,
       );
       await video.initialize();
       if (!mounted || _closing) {
@@ -179,6 +215,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       video.addListener(_onTick);
       await video.play();
       if (subtitleCode != null && cues.isEmpty) await _loadCues(subtitleCode!);
+      if (!mounted || _closing) {
+        await video.dispose();
+        return;
+      }
       setState(() {
         _video = video;
         loading = false;
@@ -195,13 +235,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   void _onTick() {
-    final v = _video?.value;
-    if (v == null || !v.isInitialized) return;
-    if (!_advancing &&
-        v.duration > Duration.zero &&
-        v.position >= v.duration - const Duration(milliseconds: 500) &&
-        !v.isPlaying &&
-        _nextIndex != null) {
+    final v = _video;
+    if (v == null || !v.value.isInitialized || _closing) return;
+    final ended = v.value.duration > Duration.zero &&
+        v.value.position >= v.value.duration - const Duration(milliseconds: 500) &&
+        !v.value.isPlaying;
+    if (ended && _sleepAtEnd) {
+      _cancelSleep();
+    } else if (ended && !_advancing && _nextIndex != null) {
       _advancing = true;
       _go(_nextIndex!).whenComplete(() => _advancing = false);
     }
@@ -220,13 +261,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   // ----------------------------------------------------------------- actions
-
-  void _close() {
-    if (_closing) return;
-    _closing = true;
-    _video?.pause();
-    Navigator.of(context).maybePop();
-  }
 
   void _togglePlay() {
     final v = _video;
@@ -247,7 +281,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   void _bumpControls() {
     _hideTimer?.cancel();
-    if (!_controls) setState(() => _controls = true);
+    if (!_controls && mounted) setState(() => _controls = true);
     _hideTimer = Timer(const Duration(seconds: 4), () {
       if (mounted && (_video?.value.isPlaying ?? false)) setState(() => _controls = false);
     });
@@ -273,116 +307,67 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _saveProgress();
   }
 
-  Future<void> _settingsSheet() async {
-    final s = stream;
-    if (s == null) return;
-    _hideTimer?.cancel();
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      constraints: const BoxConstraints(maxWidth: 560),
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: StatefulBuilder(builder: (ctx, setSheet) {
-            Widget section(String title, List<Widget> chips) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12, bottom: 8),
-                      child: Text(title,
-                          style: const TextStyle(color: Palette.muted, fontSize: 13)),
-                    ),
-                    Wrap(spacing: 8, runSpacing: 8, children: chips),
-                  ],
-                );
-            ChoiceChip chip(String label, bool selected, VoidCallback onTap) => ChoiceChip(
-                  label: Text(label,
-                      style: TextStyle(color: selected ? Colors.black : Colors.white)),
-                  selected: selected,
-                  onSelected: (_) => onTap(),
-                );
-            final qualities = [...s.qualities]
-              ..sort((a, b) => qualityRank(b).compareTo(qualityRank(a)));
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                section('Resolution', [
-                  for (final q in qualities)
-                    chip(q, q == quality, () {
-                      Navigator.pop(ctx);
-                      if (q == quality) return;
-                      final pos = _video?.value.position ?? Duration.zero;
-                      quality = q;
-                      app.setPreferredQuality(q);
-                      _open(pos);
-                    }),
-                ]),
-                if (!s.subtitles.isEmpty)
-                  section('Subtitles', [
-                    chip('Off', subtitleCode == null, () {
-                      Navigator.pop(ctx);
-                      setState(() {
-                        subtitleCode = null;
-                        cues = const [];
-                      });
-                    }),
-                    for (final sub in s.subtitles.subtitles.values)
-                      chip(sub.title, subtitleCode == sub.code, () async {
-                        Navigator.pop(ctx);
-                        subtitleCode = sub.code;
-                        await _loadCues(sub.code);
-                        if (mounted) setState(() {});
-                      }),
-                  ]),
-                section('Speed', [
-                  for (final sp in const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
-                    chip('${sp}x', sp == speed, () {
-                      Navigator.pop(ctx);
-                      setState(() => speed = sp);
-                      _video?.setPlaybackSpeed(sp);
-                    }),
-                ]),
-                const SizedBox(height: 16),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.open_in_new),
-                    label: const Text('External player'),
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _video?.pause();
-                      Native.openVideo(s.videos[quality]!.first, title: _title)
-                          .catchError((_) {});
-                    },
-                  ),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.copy),
-                    label: const Text('Copy link'),
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: s.videos[quality]!.first));
-                      Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Video link copied')));
-                    },
-                  ),
-                ]),
-              ],
-            );
-          }),
-        ),
-      ),
-    );
-    _bumpControls();
+  void _setQuality(String q) {
+    if (q == quality) return;
+    final pos = _video?.value.position ?? Duration.zero;
+    quality = q;
+    app.setPreferredQuality(q);
+    _open(pos);
+  }
+
+  Future<void> _setSubtitles(String? code) async {
+    subtitleCode = code;
+    cues = const [];
+    if (code != null) await _loadCues(code);
+    if (mounted) setState(() {});
+  }
+
+  void _setSpeed(double s) {
+    setState(() => speed = s);
+    _video?.setPlaybackSpeed(s);
+  }
+
+  void _setSleep(int minutes) {
+    _cancelSleep();
+    setState(() {
+      if (minutes < 0) {
+        _sleepAtEnd = true;
+      } else {
+        _sleepAt = DateTime.now().add(Duration(minutes: minutes));
+        _sleepTimer = Timer(Duration(minutes: minutes), () {
+          _video?.pause();
+          _cancelSleep();
+        });
+      }
+    });
+  }
+
+  void _cancelSleep() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepAt = null;
+    _sleepAtEnd = false;
+    if (mounted) setState(() {});
+  }
+
+  String? get _sleepLabel {
+    if (_sleepAtEnd) return 'End';
+    if (_sleepAt == null) return null;
+    final left = _sleepAt!.difference(DateTime.now()).inMinutes + 1;
+    return '${left}m';
   }
 
   String get _title => isSeries ? '${api.name}  ·  S$season E$episode' : api.name;
+  String? get _link => stream?.videos[quality]?.first;
 
   // ---------------------------------------------------------------------- UI
 
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
     final k = e.logicalKey;
-    if (k == LogicalKeyboardKey.escape || k == LogicalKeyboardKey.goBack) {
+    if (k == LogicalKeyboardKey.escape ||
+        k == LogicalKeyboardKey.goBack ||
+        k == LogicalKeyboardKey.browserBack) {
       _close();
     } else if (k == LogicalKeyboardKey.space || k == LogicalKeyboardKey.mediaPlayPause) {
       _togglePlay();
@@ -402,14 +387,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final ready = v != null && v.value.isInitialized;
     final pos = ready ? v.value.position : Duration.zero;
     final cue = cues.where((c) => pos >= c.start && pos <= c.end).firstOrNull;
+    final showControls = _controls || !ready;
 
     return PopScope(
-      canPop: true,
+      // We pop ourselves after releasing the video.
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) {
-          _closing = true;
-          _video?.pause();
-        }
+        if (!didPop) _close();
       },
       child: Focus(
         focusNode: _focus,
@@ -419,6 +403,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           backgroundColor: Colors.black,
           body: MouseRegion(
             onHover: (_) => _bumpControls(),
+            cursor: showControls ? SystemMouseCursors.basic : SystemMouseCursors.none,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () {
@@ -430,44 +415,72 @@ class _PlayerScreenState extends State<PlayerScreen> {
               },
               onDoubleTapDown: (d) {
                 final w = MediaQuery.of(context).size.width;
-                _seekBy(d.localPosition.dx < w / 2 ? -10 : 10);
+                if (d.localPosition.dx < w / 3) {
+                  _seekBy(-10);
+                } else if (d.localPosition.dx > w * 2 / 3) {
+                  _seekBy(10);
+                } else {
+                  _togglePlay();
+                }
               },
               onDoubleTap: () {},
               child: Stack(
                 fit: StackFit.expand,
                 children: [
                   if (ready)
-                    Center(
-                      child: AspectRatio(
-                        aspectRatio: v.value.aspectRatio,
-                        child: VideoPlayer(v),
-                      ),
-                    ),
+                    fill
+                        ? FittedBox(
+                            fit: BoxFit.cover,
+                            clipBehavior: Clip.hardEdge,
+                            child: SizedBox(
+                              width: v.value.size.width,
+                              height: v.value.size.height,
+                              child: VideoPlayer(v),
+                            ),
+                          )
+                        : Center(
+                            child: AspectRatio(
+                              aspectRatio: v.value.aspectRatio,
+                              child: VideoPlayer(v),
+                            ),
+                          ),
                   if (cue != null)
                     Positioned(
-                      left: 24,
-                      right: 24,
-                      bottom: _controls ? 110 : 40,
+                      left: 40,
+                      right: 40,
+                      bottom: showControls ? 110 : 36,
                       child: Center(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          color: Colors.black54,
-                          child: Text(cue.text,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                  color: Colors.white, fontSize: 20, height: 1.3)),
+                        child: Text(
+                          cue.text,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 22,
+                            height: 1.3,
+                            fontWeight: FontWeight.w500,
+                            shadows: [
+                              Shadow(blurRadius: 4, color: Colors.black),
+                              Shadow(blurRadius: 8, color: Colors.black),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   if (loading || (ready && v.value.isBuffering))
-                    const Center(child: CircularProgressIndicator()),
+                    const Center(
+                      child: SizedBox(
+                        width: 56,
+                        height: 56,
+                        child: CircularProgressIndicator(strokeWidth: 3),
+                      ),
+                    ),
                   if (error != null) _errorBox(),
                   AnimatedOpacity(
-                    opacity: _controls || !ready ? 1 : 0,
+                    opacity: showControls ? 1 : 0,
                     duration: const Duration(milliseconds: 200),
                     child: IgnorePointer(
-                      ignoring: !(_controls || !ready),
-                      child: _controlsOverlay(ready ? v : null),
+                      ignoring: !showControls,
+                      child: _overlay(ready ? v : null),
                     ),
                   ),
                 ],
@@ -483,7 +496,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
         child: Container(
           margin: const EdgeInsets.all(24),
           padding: const EdgeInsets.all(20),
-          color: Colors.black87,
+          decoration: BoxDecoration(
+            color: Colors.black87,
+            borderRadius: BorderRadius.circular(12),
+          ),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.error_outline, size: 40, color: Palette.red),
             const SizedBox(height: 10),
@@ -491,9 +507,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
             const SizedBox(height: 12),
             Wrap(spacing: 12, children: [
               FilledButton(
-                onPressed: () => stream == null
-                    ? _loadStream()
-                    : _open(_video?.value.position ?? Duration.zero),
+                onPressed: () =>
+                    stream == null ? _loadStream() : _open(_video?.value.position ?? Duration.zero),
                 child: const Text('Retry'),
               ),
               OutlinedButton(onPressed: _close, child: const Text('Back')),
@@ -502,125 +517,197 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ),
       );
 
-  Widget _controlsOverlay(VideoPlayerController? v) {
+  Widget _overlay(VideoPlayerController? v) {
     final playing = v?.value.isPlaying ?? false;
     final pos = v?.value.position ?? Duration.zero;
     final dur = v?.value.duration ?? Duration.zero;
-    return Container(
+    final s = stream;
+
+    return DecoratedBox(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Colors.black87, Colors.transparent, Colors.transparent, Colors.black87],
-          stops: [0.0, 0.25, 0.7, 1.0],
+          colors: [Color(0xCC000000), Colors.transparent, Colors.transparent, Color(0xCC000000)],
+          stops: [0.0, 0.22, 0.75, 1.0],
         ),
       ),
       child: SafeArea(
-        child: Column(
-          children: [
-            // Top bar: back + title
-            Row(children: [
-              IconButton(
-                tooltip: 'Back',
-                iconSize: 30,
-                icon: const Icon(Icons.arrow_back),
-                onPressed: _close,
-              ),
-              Expanded(
-                child: Text(_title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-              ),
-              if (quality != null)
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: Text(quality!, style: const TextStyle(color: Palette.muted)),
-                ),
-              IconButton(
-                tooltip: 'Resolution, subtitles, speed',
-                icon: const Icon(Icons.settings),
-                onPressed: stream == null ? null : _settingsSheet,
-              ),
-            ]),
-            const Spacer(),
-            // Center: -10 / play / +10
-            if (v != null)
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+          child: Column(
+            children: [
+              // ------------------------------------------------ top bar
               Row(
-                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  IconButton(
-                    iconSize: 44,
-                    icon: const Icon(Icons.replay_10),
-                    onPressed: () => _seekBy(-10),
-                  ),
-                  const SizedBox(width: 36),
-                  IconButton(
-                    iconSize: 68,
-                    icon: Icon(playing ? Icons.pause : Icons.play_arrow),
-                    onPressed: _togglePlay,
-                  ),
-                  const SizedBox(width: 36),
-                  IconButton(
-                    iconSize: 44,
-                    icon: const Icon(Icons.forward_10),
-                    onPressed: () => _seekBy(10),
-                  ),
-                ],
-              ),
-            const Spacer(),
-            // Bottom: seek bar + episode buttons
-            if (v != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(children: [
+                  _RoundButton(icon: Icons.arrow_back_ios_new, tooltip: 'Back', onTap: _close),
+                  const SizedBox(width: 16),
                   Expanded(
-                    child: SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: Palette.red,
-                        inactiveTrackColor: Colors.white24,
-                        thumbColor: Palette.red,
-                        trackHeight: 3,
-                        overlayShape: SliderComponentShape.noOverlay,
-                      ),
-                      child: Slider(
-                        value: pos.inMilliseconds
-                            .clamp(0, dur.inMilliseconds == 0 ? 1 : dur.inMilliseconds)
-                            .toDouble(),
-                        max: (dur.inMilliseconds == 0 ? 1 : dur.inMilliseconds).toDouble(),
-                        onChangeStart: (_) => _hideTimer?.cancel(),
-                        onChanged: (x) => v.seekTo(Duration(milliseconds: x.round())),
-                        onChangeEnd: (_) => _bumpControls(),
-                      ),
+                    child: Text(
+                      _title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Text('${_fmt(pos)} / ${_fmt(dur)}',
-                      style: const TextStyle(fontSize: 13, color: Palette.muted)),
-                ]),
+                  Flexible(
+                    flex: 0,
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.end,
+                      children: [
+                        _MenuPill<double>(
+                          icon: Icons.speed,
+                          label: '${speed}x',
+                          tooltip: 'Speed',
+                          selected: speed,
+                          items: [for (final x in const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]) (x, '${x}x')],
+                          onSelected: _setSpeed,
+                          onOpen: () => _hideTimer?.cancel(),
+                        ),
+                        if (s != null)
+                          _MenuPill<String>(
+                            icon: Icons.hd_outlined,
+                            label: quality ?? '',
+                            tooltip: 'Resolution',
+                            selected: quality,
+                            items: [
+                              for (final q in [...s.qualities]
+                                ..sort((a, b) => qualityRank(b).compareTo(qualityRank(a))))
+                                (q, q),
+                            ],
+                            onSelected: _setQuality,
+                            onOpen: () => _hideTimer?.cancel(),
+                          ),
+                        if (s != null && !s.subtitles.isEmpty)
+                          _MenuPill<String>(
+                            icon: Icons.subtitles_outlined,
+                            label: subtitleCode == null
+                                ? 'Off'
+                                : (s.subtitles.subtitles[subtitleCode]?.title ?? subtitleCode!),
+                            tooltip: 'Subtitles',
+                            selected: subtitleCode ?? '',
+                            items: [
+                              ('', 'Off'),
+                              for (final sub in s.subtitles.subtitles.values) (sub.code, sub.title),
+                            ],
+                            onSelected: (c) => _setSubtitles(c.isEmpty ? null : c),
+                            onOpen: () => _hideTimer?.cancel(),
+                          ),
+                        _MenuPill<int>(
+                          icon: Icons.timer_outlined,
+                          label: _sleepLabel,
+                          tooltip: 'Sleep timer',
+                          selected: _sleepAtEnd ? -1 : (_sleepAt == null ? 0 : null),
+                          items: [
+                            (0, 'Off'),
+                            (15, '15 minutes'),
+                            (30, '30 minutes'),
+                            (45, '45 minutes'),
+                            (60, '1 hour'),
+                            (-1, isSeries ? 'End of episode' : 'End of film'),
+                          ],
+                          onSelected: (m) => m == 0 ? _cancelSleep() : _setSleep(m),
+                          onOpen: () => _hideTimer?.cancel(),
+                        ),
+                        _MenuPill<String>(
+                          icon: Icons.open_in_new,
+                          tooltip: 'Open elsewhere',
+                          items: const [('ext', 'Open in external player'), ('copy', 'Copy video link')],
+                          onOpen: () => _hideTimer?.cancel(),
+                          onSelected: (a) {
+                            final link = _link;
+                            if (link == null) return;
+                            if (a == 'ext') {
+                              _video?.pause();
+                              Native.openVideo(link, title: _title).catchError((_) {});
+                            } else {
+                              Clipboard.setData(ClipboardData(text: link));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Video link copied')));
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            if (isSeries)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-                child: Row(children: [
-                  TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: Colors.white),
-                    icon: const Icon(Icons.skip_previous),
-                    label: const Text('Previous'),
-                    onPressed: _prevIndex == null || loading ? null : () => _go(_prevIndex!),
-                  ),
-                  const Spacer(),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: Colors.white),
-                    icon: const Icon(Icons.skip_next),
-                    label: const Text('Next episode'),
-                    onPressed: _nextIndex == null || loading ? null : () => _go(_nextIndex!),
-                  ),
-                ]),
-              )
-            else
-              const SizedBox(height: 12),
-          ],
+              const Spacer(),
+              // ------------------------------------------------ center
+              if (v != null)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _RoundButton(icon: Icons.replay_10, size: 56, iconSize: 30, onTap: () => _seekBy(-10)),
+                    const SizedBox(width: 40),
+                    _RoundButton(
+                      icon: playing ? Icons.pause : Icons.play_arrow,
+                      size: 96,
+                      iconSize: 56,
+                      border: 3,
+                      onTap: _togglePlay,
+                    ),
+                    const SizedBox(width: 40),
+                    _RoundButton(icon: Icons.forward_10, size: 56, iconSize: 30, onTap: () => _seekBy(10)),
+                  ],
+                ),
+              const Spacer(),
+              // ------------------------------------------------ bottom bar
+              if (v != null)
+                Row(
+                  children: [
+                    Text(_fmt(pos), style: const TextStyle(fontSize: 16, letterSpacing: 1)),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          activeTrackColor: Palette.red,
+                          inactiveTrackColor: Colors.white24,
+                          thumbColor: Palette.red,
+                          trackHeight: 4,
+                          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 9),
+                          overlayShape: SliderComponentShape.noOverlay,
+                        ),
+                        child: Slider(
+                          value: pos.inMilliseconds
+                              .clamp(0, dur.inMilliseconds == 0 ? 1 : dur.inMilliseconds)
+                              .toDouble(),
+                          max: (dur.inMilliseconds == 0 ? 1 : dur.inMilliseconds).toDouble(),
+                          onChangeStart: (_) => _hideTimer?.cancel(),
+                          onChanged: (x) => v.seekTo(Duration(milliseconds: x.round())),
+                          onChangeEnd: (_) => _bumpControls(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Text(_fmt(dur), style: const TextStyle(fontSize: 16, letterSpacing: 1)),
+                    const SizedBox(width: 16),
+                    if (isSeries) ...[
+                      _RoundButton(
+                        icon: Icons.skip_previous,
+                        tooltip: 'Previous episode',
+                        onTap: _prevIndex == null || loading ? null : () => _go(_prevIndex!),
+                      ),
+                      const SizedBox(width: 12),
+                      _RoundButton(
+                        icon: Icons.skip_next,
+                        tooltip: 'Next episode',
+                        onTap: _nextIndex == null || loading ? null : () => _go(_nextIndex!),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    _RoundButton(
+                      icon: fill ? Icons.fit_screen : Icons.aspect_ratio,
+                      tooltip: fill ? 'Fit to screen' : 'Fill screen',
+                      onTap: () => setState(() => fill = !fill),
+                    ),
+                  ],
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -630,7 +717,115 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final h = d.inHours;
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
     final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return h > 0 ? '$h:$m:$s' : '$m:$s';
+    return h > 0 ? '${h.toString().padLeft(2, '0')}:$m:$s' : '$m:$s';
+  }
+}
+
+/// Outlined circular icon button.
+class _RoundButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback? onTap;
+  final String? tooltip;
+  final double size;
+  final double iconSize;
+  final double border;
+  const _RoundButton({
+    required this.icon,
+    this.onTap,
+    this.tooltip,
+    this.size = 48,
+    this.iconSize = 22,
+    this.border = 1.5,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    final btn = Material(
+      color: Colors.black26,
+      shape: CircleBorder(
+        side: BorderSide(color: enabled ? Colors.white70 : Colors.white24, width: border),
+      ),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Icon(icon, size: iconSize, color: enabled ? Colors.white : Colors.white38),
+        ),
+      ),
+    );
+    return tooltip == null ? btn : Tooltip(message: tooltip!, child: btn);
+  }
+}
+
+/// Outlined pill (icon + label) that opens a popup menu; circular when no label.
+class _MenuPill<T> extends StatelessWidget {
+  final IconData icon;
+  final String? label;
+  final String tooltip;
+  final T? selected;
+  final List<(T, String)> items;
+  final ValueChanged<T> onSelected;
+  final VoidCallback? onOpen;
+  const _MenuPill({
+    required this.icon,
+    required this.tooltip,
+    required this.items,
+    required this.onSelected,
+    this.label,
+    this.selected,
+    this.onOpen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasLabel = label != null && label!.isNotEmpty;
+    return PopupMenuButton<T>(
+      tooltip: tooltip,
+      color: const Color(0xF0202020),
+      position: PopupMenuPosition.under,
+      onOpened: onOpen,
+      onSelected: onSelected,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      itemBuilder: (_) => [
+        for (final (value, text) in items)
+          PopupMenuItem<T>(
+            value: value,
+            child: Row(children: [
+              SizedBox(
+                width: 28,
+                child: value == selected
+                    ? const Icon(Icons.check, size: 18, color: Palette.red)
+                    : null,
+              ),
+              Text(text),
+            ]),
+          ),
+      ],
+      child: Container(
+        height: 48,
+        constraints: const BoxConstraints(minWidth: 48),
+        padding: EdgeInsets.symmetric(horizontal: hasLabel ? 18 : 0),
+        decoration: BoxDecoration(
+          color: Colors.black26,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: Colors.white70, width: 1.5),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 22),
+            if (hasLabel) ...[
+              const SizedBox(width: 10),
+              Text(label!, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 }
 
