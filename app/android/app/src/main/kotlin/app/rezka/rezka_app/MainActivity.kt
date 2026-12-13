@@ -1,0 +1,46 @@
+package app.rezka.rezka_app
+
+import android.content.Intent
+import android.net.Uri
+import android.webkit.CookieManager
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rezka/native")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    // All cookies (incl. HttpOnly) the WebView holds for a url.
+                    "getCookies" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        result.success(CookieManager.getInstance().getCookie(url) ?: "")
+                    }
+                    "clearCookies" -> {
+                        CookieManager.getInstance().removeAllCookies(null)
+                        CookieManager.getInstance().flush()
+                        result.success(null)
+                    }
+                    // Hand a video url to an external player app.
+                    "openVideo" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        val title = call.argument<String>("title")
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(Uri.parse(url), "video/*")
+                                if (title != null) putExtra("title", title)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(Intent.createChooser(intent, "Open with"))
+                            result.success(null)
+                        } catch (e: Exception) {
+                            result.error("NO_PLAYER", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+}

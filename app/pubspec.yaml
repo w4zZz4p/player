@@ -1,0 +1,25 @@
+name: rezka_app
+description: Android client for HdRezka – Flutter port of the HdRezkaApi Python library.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: any
+  html: any
+  shared_preferences: any
+  video_player: any
+  chewie: any
+  webview_flutter: any
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: any
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,140 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../api/api.dart';
+import '../main.dart';
+import '../widgets/common.dart';
+
+/// Live suggestions via `fast_search`; submit runs `advanced_search` (paged),
+/// falling back to the suggestions when the search page is protected.
+class SearchScreen extends StatefulWidget {
+  const SearchScreen({super.key});
+
+  @override
+  State<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends State<SearchScreen> {
+  final _ctl = TextEditingController();
+  Timer? _debounce;
+  List<SearchItem> _suggestions = [];
+  bool _loading = false;
+  Object? _error;
+  String? _submitted;
+  int _req = 0;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String q) {
+    _debounce?.cancel();
+    setState(() => _submitted = null);
+    if (q.trim().length < 2) {
+      setState(() => _suggestions = []);
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 350), () => _fast(q.trim()));
+  }
+
+  Future<void> _fast(String q) async {
+    final id = ++_req;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final r = await app.session.fastSearch(q);
+      if (id == _req) _suggestions = r;
+    } catch (e) {
+      if (id == _req) _error = e;
+    }
+    if (mounted && id == _req) setState(() => _loading = false);
+  }
+
+  /// Advanced search; if the HTML search page is blocked, keep the ajax
+  /// suggestions so search still works without verification.
+  Future<List<SearchItem>> _advanced(String q, int page) async {
+    try {
+      return await app.session.searchPage(q, page);
+    } on RezkaException {
+      if (page == 1) {
+        final fast = await app.session.fastSearch(q);
+        if (fast.isNotEmpty) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Full search needs a browser check – showing quick results.'),
+            ));
+          }
+          return fast;
+        }
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: TextField(
+          controller: _ctl,
+          autofocus: true,
+          textInputAction: TextInputAction.search,
+          decoration: const InputDecoration(hintText: 'Search films, series…', border: InputBorder.none),
+          onChanged: _onChanged,
+          onSubmitted: (q) {
+            if (q.trim().isEmpty) return;
+            _debounce?.cancel();
+            setState(() => _submitted = q.trim());
+          },
+        ),
+        actions: [
+          if (_ctl.text.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.clear),
+              onPressed: () {
+                _ctl.clear();
+                _onChanged('');
+              },
+            ),
+        ],
+        bottom: _loading
+            ? const PreferredSize(
+                preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2))
+            : null,
+      ),
+      body: _submitted != null
+          ? PagedGrid(
+              key: ValueKey(_submitted),
+              loader: (page) => _advanced(_submitted!, page),
+              verifyUrl: '${app.origin}/search/?do=search&subaction=search&q=${Uri.encodeQueryComponent(_submitted!)}',
+            )
+          : _error != null
+              ? ErrorView(error: _error!, onRetry: () => _fast(_ctl.text.trim()))
+              : ListView.separated(
+                  itemCount: _suggestions.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (context, i) {
+                    final s = _suggestions[i];
+                    return ListTile(
+                      leading: const Icon(Icons.movie_outlined),
+                      title: Text(s.title),
+                      subtitle: Text(Uri.parse(s.url).path.split('/').skip(1).first),
+                      trailing: s.rating != null
+                          ? Chip(
+                              label: Text(s.rating!.toStringAsFixed(1)),
+                              visualDensity: VisualDensity.compact,
+                            )
+                          : null,
+                      onTap: () => openDetails(context, s),
+                    );
+                  },
+                ),
+    );
+  }
+}
