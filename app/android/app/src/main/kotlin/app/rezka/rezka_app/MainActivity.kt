@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterSurfaceView
+import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
 import io.flutter.plugin.common.MethodChannel
@@ -27,6 +28,12 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         Dbg.log("Main onCreate build=${Dbg.BUILD}")
         window.decorView.post { watchFlutterSurface() }
+    }
+
+    override fun getRenderMode(): RenderMode {
+        val texture = prefs().getString("renderMode", null) == "texture"
+        Dbg.log("renderMode=${if (texture) "texture" else "surface"}")
+        return if (texture) RenderMode.texture else RenderMode.surface
     }
 
     override fun onStart() { super.onStart(); Dbg.log("Main onStart") }

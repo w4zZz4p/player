@@ -161,6 +161,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
               onChanged: app.setPreferredQuality,
             ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: app.textureRendering,
+              title: const Text('Compatibility rendering'),
+              subtitle: const Text(
+                'Draw the app through a TextureView. Try this if the app freezes after '
+                'leaving the player (e.g. in macapk). Restart the app to apply.',
+              ),
+              onChanged: (v) async {
+                await app.setTextureRendering(v);
+                if (!mounted) return;
+                setState(() {});
+                _snack('Restart the app to apply');
+              },
+            ),
             const Divider(height: 32),
             Text('Translators priority', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),

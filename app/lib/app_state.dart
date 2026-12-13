@@ -100,6 +100,19 @@ class AppState extends ChangeNotifier {
   }
 
   /// Preferred quality, e.g. "1080p"; null = highest available.
+  /// Flutter draws through a TextureView instead of its own SurfaceView
+  /// (read natively at startup; see MainActivity.getRenderMode).
+  bool get textureRendering => _prefs.getString('renderMode') == 'texture';
+
+  Future<void> setTextureRendering(bool on) async {
+    if (on) {
+      await _prefs.setString('renderMode', 'texture');
+    } else {
+      await _prefs.remove('renderMode');
+    }
+    notifyListeners();
+  }
+
   String? get preferredQuality => _prefs.getString('quality');
   Future<void> setPreferredQuality(String? q) async {
     if (q == null) {
