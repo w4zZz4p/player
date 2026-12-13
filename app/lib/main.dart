@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'app_state.dart';
@@ -5,10 +7,21 @@ import 'screens/home_screen.dart';
 
 final app = AppState();
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await app.init();
-  runApp(const RezkaApp());
+void main() {
+  runZonedGuarded(() {
+    WidgetsFlutterBinding.ensureInitialized();
+    // Show readable errors instead of a blank/grey screen in release builds.
+    ErrorWidget.builder = (details) => Material(
+          color: Colors.black,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Text('${details.exception}\n\n${details.stack}',
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+          ),
+        );
+    // Draw the first frame immediately; settings load behind a spinner.
+    runApp(const RezkaApp());
+  }, (error, stack) => debugPrint('Uncaught: $error\n$stack'));
 }
 
 class RezkaApp extends StatelessWidget {
@@ -24,7 +37,52 @@ class RezkaApp extends StatelessWidget {
       title: 'Rezka',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorScheme: scheme, useMaterial3: true),
-      home: const HomeScreen(),
+      home: const _Startup(),
+    );
+  }
+}
+
+class _Startup extends StatefulWidget {
+  const _Startup();
+
+  @override
+  State<_Startup> createState() => _StartupState();
+}
+
+class _StartupState extends State<_Startup> {
+  late Future<void> _init = _start();
+
+  Future<void> _start() => app.init().timeout(const Duration(seconds: 15));
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<void>(
+      future: _init,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        }
+        if (snap.hasError) {
+          return Scaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.error_outline, size: 48),
+                  const SizedBox(height: 12),
+                  Text('Startup failed:\n${snap.error}', textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: () => setState(() => _init = _start()),
+                    child: const Text('Retry'),
+                  ),
+                ]),
+              ),
+            ),
+          );
+        }
+        return const HomeScreen();
+      },
     );
   }
 }
