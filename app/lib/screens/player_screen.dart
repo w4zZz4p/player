@@ -401,18 +401,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
         onKeyEvent: _onKey,
         child: Scaffold(
           backgroundColor: Colors.black,
-          body: MouseRegion(
-            onHover: (_) => _bumpControls(),
-            cursor: showControls ? SystemMouseCursors.basic : SystemMouseCursors.none,
+          // Any pointer activity (move, hover, press) brings the controls back;
+          // they auto-hide after a few seconds of playback.
+          body: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => _bumpControls(),
+            onPointerMove: (_) => _bumpControls(),
+            onPointerHover: (_) => _bumpControls(),
+            onPointerSignal: (_) => _bumpControls(),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () {
-                if (_controls) {
-                  setState(() => _controls = false);
-                } else {
-                  _bumpControls();
-                }
-              },
               onDoubleTapDown: (d) {
                 final w = MediaQuery.of(context).size.width;
                 if (d.localPosition.dx < w / 3) {

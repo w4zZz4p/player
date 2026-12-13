@@ -165,8 +165,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Platform view video output'),
-              subtitle: const Text(
-                  'Try this if the video stays on screen after going back, or shows black.'),
+              subtitle: const Text('On by default. Turn off to use texture output if the '
+                  'video shows black or stutters on your device.'),
               value: app.platformViewVideo,
               onChanged: app.setPlatformViewVideo,
             ),
