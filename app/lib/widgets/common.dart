@@ -4,6 +4,9 @@ import '../api/api.dart';
 import '../main.dart';
 import '../screens/details_screen.dart';
 import '../screens/webview_screen.dart';
+import '../theme.dart';
+
+bool needsBrowser(Object? e) => e is CaptchaError || e is LoginRequiredError;
 
 /// Error box; offers the in-app browser when the site wants a check / login.
 class ErrorView extends StatelessWidget {
@@ -14,33 +17,35 @@ class ErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final needsBrowser = error is CaptchaError || error is LoginRequiredError;
+    final browser = needsBrowser(error);
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(needsBrowser ? Icons.shield_outlined : Icons.error_outline, size: 48),
+            Icon(browser ? Icons.shield_outlined : Icons.error_outline,
+                size: 48, color: Palette.muted),
             const SizedBox(height: 12),
             Text(
               error is LoginRequiredError
                   ? 'This mirror requires you to sign in. Open it in the built-in browser and log in.'
                   : '$error',
               textAlign: TextAlign.center,
+              style: const TextStyle(color: Palette.muted),
             ),
             const SizedBox(height: 16),
             Wrap(
               spacing: 12,
+              runSpacing: 8,
               alignment: WrapAlignment.center,
               children: [
-                if (needsBrowser)
+                if (browser)
                   FilledButton.icon(
                     icon: const Icon(Icons.open_in_browser),
                     label: const Text('Open in browser'),
                     onPressed: () async {
-                      final ok = await openVerification(context, verifyUrl);
-                      if (ok) onRetry();
+                      if (await openVerification(context, verifyUrl)) onRetry();
                     },
                   ),
                 OutlinedButton.icon(
@@ -65,81 +70,211 @@ Future<bool> openVerification(BuildContext context, [String? url]) async {
   return res ?? false;
 }
 
-class PosterCard extends StatelessWidget {
-  final SearchItem item;
-  const PosterCard({super.key, required this.item});
+void openDetails(BuildContext context, SearchItem item) {
+  Navigator.of(context).push(MaterialPageRoute(builder: (_) => DetailsScreen(item: item)));
+}
+
+class Poster extends StatelessWidget {
+  final String? url;
+  final BoxFit fit;
+  final Alignment alignment;
+  const Poster({super.key, this.url, this.fit = BoxFit.cover, this.alignment = Alignment.center});
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: () => openDetails(context, item),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Poster(url: item.image),
-                  if (item.category != null)
-                    Positioned(
-                      left: 6,
-                      top: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(item.category!.label,
-                            style: const TextStyle(fontSize: 11, color: Colors.white)),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(item.title,
-              maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium),
-          if (item.info != null)
-            Text(item.info!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor)),
-        ],
+    final placeholder = Container(
+      color: Palette.surface,
+      child: const Center(child: Icon(Icons.movie_outlined, size: 36, color: Palette.muted)),
+    );
+    if (url == null || url!.isEmpty) return placeholder;
+    return Image.network(
+      url!,
+      fit: fit,
+      alignment: alignment,
+      headers: {'User-Agent': app.userAgent},
+      errorBuilder: (_, __, ___) => placeholder,
+      frameBuilder: (_, child, frame, sync) => AnimatedOpacity(
+        opacity: sync || frame != null ? 1 : 0,
+        duration: const Duration(milliseconds: 250),
+        child: child,
       ),
     );
   }
 }
 
-class Poster extends StatelessWidget {
-  final String? url;
-  const Poster({super.key, this.url});
+/// Poster tile (2:3) with a hover/press scale, title underneath.
+class PosterCard extends StatefulWidget {
+  final SearchItem item;
+  final double? width;
+  final bool showTitle;
+  const PosterCard({super.key, required this.item, this.width, this.showTitle = true});
+
+  @override
+  State<PosterCard> createState() => _PosterCardState();
+}
+
+class _PosterCardState extends State<PosterCard> {
+  bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
-    final placeholder = Container(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      child: const Icon(Icons.movie_outlined, size: 40),
-    );
-    if (url == null || url!.isEmpty) return placeholder;
-    return Image.network(
-      url!,
-      fit: BoxFit.cover,
-      headers: {'User-Agent': app.userAgent},
-      errorBuilder: (_, __, ___) => placeholder,
+    final item = widget.item;
+    return SizedBox(
+      width: widget.width,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: () => openDetails(context, item),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: AnimatedScale(
+                  scale: _hover ? 1.05 : 1,
+                  duration: const Duration(milliseconds: 150),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Poster(url: item.image),
+                        if (item.category != null)
+                          Positioned(
+                            left: 0,
+                            top: 0,
+                            child: Container(
+                              color: Palette.red,
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                              child: Text(item.category!.label.toUpperCase(),
+                                  style: const TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: 0.5)),
+                            ),
+                          ),
+                        if (item.image == null)
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Text(item.title,
+                                  textAlign: TextAlign.center,
+                                  maxLines: 3,
+                                  style: const TextStyle(fontWeight: FontWeight.bold)),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.showTitle) ...[
+                const SizedBox(height: 6),
+                Text(item.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: Palette.text)),
+                if (item.info != null && item.info!.isNotEmpty)
+                  Text(item.info!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: Palette.muted)),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
 
-void openDetails(BuildContext context, SearchItem item) {
-  Navigator.of(context).push(MaterialPageRoute(builder: (_) => DetailsScreen(item: item)));
+/// Netflix-style row: title + horizontally scrolling posters.
+class PosterRow extends StatelessWidget {
+  final String title;
+  final List<SearchItem> items;
+  final VoidCallback? onSeeAll;
+  const PosterRow({super.key, required this.title, required this.items, this.onSeeAll});
+
+  static const cardWidth = 122.0;
+  static const rowHeight = 222.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          onTap: onSeeAll,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+            child: Row(children: [
+              Text(title,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              if (onSeeAll != null) ...[
+                const SizedBox(width: 6),
+                const Icon(Icons.chevron_right, color: Palette.muted),
+              ],
+            ]),
+          ),
+        ),
+        SizedBox(
+          height: rowHeight,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (_, i) => PosterCard(item: items[i], width: cardWidth),
+          ),
+        ),
+      ],
+    );
+  }
 }
+
+/// Placeholder row while loading.
+class PosterRowSkeleton extends StatelessWidget {
+  final String title;
+  const PosterRowSkeleton({super.key, required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+          child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        ),
+        SizedBox(
+          height: PosterRow.rowHeight,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: 8,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (_, __) => Container(
+              width: PosterRow.cardWidth,
+              margin: const EdgeInsets.only(bottom: 34),
+              decoration: BoxDecoration(
+                color: Palette.surface,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+const posterGridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
+  maxCrossAxisExtent: 150,
+  childAspectRatio: 0.52,
+  crossAxisSpacing: 10,
+  mainAxisSpacing: 14,
+);
 
 /// Infinite-scroll grid over a paged loader.
 class PagedGrid extends StatefulWidget {
@@ -202,7 +337,9 @@ class _PagedGridState extends State<PagedGrid> with AutomaticKeepAliveClientMixi
       return ErrorView(error: error!, onRetry: _reset, verifyUrl: widget.verifyUrl);
     }
     if (items.isEmpty && loading) return const Center(child: CircularProgressIndicator());
-    if (items.isEmpty && done) return const Center(child: Text('Nothing found'));
+    if (items.isEmpty && done) {
+      return const Center(child: Text('Nothing found', style: TextStyle(color: Palette.muted)));
+    }
     return RefreshIndicator(
       onRefresh: _reset,
       child: NotificationListener<ScrollNotification>(
@@ -211,13 +348,8 @@ class _PagedGridState extends State<PagedGrid> with AutomaticKeepAliveClientMixi
           return false;
         },
         child: GridView.builder(
-          padding: const EdgeInsets.all(12),
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 160,
-            childAspectRatio: 0.52,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-          ),
+          padding: const EdgeInsets.all(16),
+          gridDelegate: posterGridDelegate,
           itemCount: items.length + (done ? 0 : 1),
           itemBuilder: (context, i) {
             if (i >= items.length) {
@@ -230,6 +362,24 @@ class _PagedGridState extends State<PagedGrid> with AutomaticKeepAliveClientMixi
             return PosterCard(item: items[i]);
           },
         ),
+      ),
+    );
+  }
+}
+
+/// Full-page grid for "See all".
+class CategoryScreen extends StatelessWidget {
+  final String title;
+  final String path;
+  const CategoryScreen({super.key, required this.title, required this.path});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold))),
+      body: PagedGrid(
+        loader: (page) => app.session.browse(path, page),
+        verifyUrl: '${app.origin}$path',
       ),
     );
   }

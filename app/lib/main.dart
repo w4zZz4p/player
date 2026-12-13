@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'app_state.dart';
+import 'theme.dart';
 import 'screens/home_screen.dart';
 
 final app = AppState();
@@ -29,14 +30,10 @@ class RezkaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF3D8BFD),
-      brightness: Brightness.dark,
-    );
     return MaterialApp(
       title: 'Rezka',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorScheme: scheme, useMaterial3: true),
+      theme: buildTheme(),
       home: const _Startup(),
     );
   }

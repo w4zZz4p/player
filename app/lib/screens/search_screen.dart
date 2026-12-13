@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../api/api.dart';
 import '../main.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 
 /// Live suggestions via `fast_search`; submit runs `advanced_search` (paged),
@@ -85,7 +86,15 @@ class _SearchScreenState extends State<SearchScreen> {
           controller: _ctl,
           autofocus: true,
           textInputAction: TextInputAction.search,
-          decoration: const InputDecoration(hintText: 'Search films, series…', border: InputBorder.none),
+          style: const TextStyle(fontSize: 16),
+          decoration: const InputDecoration(
+            hintText: 'Search films, series, anime…',
+            prefixIcon: Icon(Icons.search, color: Palette.muted),
+            isDense: true,
+            contentPadding: EdgeInsets.symmetric(vertical: 10),
+            border: OutlineInputBorder(
+                borderSide: BorderSide.none, borderRadius: BorderRadius.all(Radius.circular(4))),
+          ),
           onChanged: _onChanged,
           onSubmitted: (q) {
             if (q.trim().isEmpty) return;
@@ -118,18 +127,18 @@ class _SearchScreenState extends State<SearchScreen> {
               ? ErrorView(error: _error!, onRetry: () => _fast(_ctl.text.trim()))
               : ListView.separated(
                   itemCount: _suggestions.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  separatorBuilder: (_, __) => const Divider(height: 1, color: Palette.surface),
                   itemBuilder: (context, i) {
                     final s = _suggestions[i];
                     return ListTile(
-                      leading: const Icon(Icons.movie_outlined),
+                      leading: const Icon(Icons.play_circle_outline, color: Palette.muted),
                       title: Text(s.title),
                       subtitle: Text(Uri.parse(s.url).path.split('/').skip(1).first),
+                      subtitleTextStyle: const TextStyle(color: Palette.muted, fontSize: 12),
                       trailing: s.rating != null
-                          ? Chip(
-                              label: Text(s.rating!.toStringAsFixed(1)),
-                              visualDensity: VisualDensity.compact,
-                            )
+                          ? Text('★ ${s.rating!.toStringAsFixed(1)}',
+                              style: const TextStyle(
+                                  color: Palette.green, fontWeight: FontWeight.bold))
                           : null,
                       onTap: () => openDetails(context, s),
                     );

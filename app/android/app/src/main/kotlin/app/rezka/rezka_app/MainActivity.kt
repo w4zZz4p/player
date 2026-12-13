@@ -25,6 +25,12 @@ class MainActivity : FlutterActivity() {
                         CookieManager.getInstance().flush()
                         result.success(null)
                     }
+                    "keepScreenOn" -> {
+                        val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                        if (call.argument<Boolean>("on") == true) window.addFlags(flag)
+                        else window.clearFlags(flag)
+                        result.success(null)
+                    }
                     // Settings storage (replaces the shared_preferences plugin).
                     "prefsGetAll" -> {
                         val all = prefs().all

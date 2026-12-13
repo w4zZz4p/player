@@ -12,7 +12,6 @@ dependencies:
   http: any
   html: any
   video_player: any
-  chewie: any
   webview_flutter: any
 
 dev_dependencies:

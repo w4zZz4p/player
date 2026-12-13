@@ -10,6 +10,9 @@ class Native {
 
   static Future<void> clearCookies() => _ch.invokeMethod('clearCookies');
 
+  /// Keeps the screen awake while a video plays.
+  static Future<void> keepScreenOn(bool on) => _ch.invokeMethod('keepScreenOn', {'on': on});
+
   /// Opens [url] in an external video player app (VLC, MX Player, …).
   static Future<void> openVideo(String url, {String? title}) =>
       _ch.invokeMethod('openVideo', {'url': url, 'title': title});
