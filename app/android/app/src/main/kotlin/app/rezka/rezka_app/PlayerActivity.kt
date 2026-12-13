@@ -3,30 +3,25 @@ package app.rezka.rezka_app
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.GestureDetector
 import android.view.KeyEvent
-import android.view.LayoutInflater
 import android.view.MotionEvent
-import android.view.SurfaceView
 import android.view.View
-import android.view.ViewGroup
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowInsets
 import android.view.WindowInsetsController
-import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -42,21 +37,12 @@ import androidx.media3.ui.PlayerView
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Native full-screen player (Media3 ExoPlayer), shown as a layer on top of the
- * Flutter view inside MainActivity. A separate activity would stop
- * MainActivity, and macapk does not restore Flutter's surface after that
- * (blank, frozen app on back).
- *
- * Started from Flutter with a "payload" map (title, qualities + urls,
- * subtitles, start position, …); reports progress back and asks Flutter for
- * the next / previous episode.
+ * Native full-screen player (Media3 ExoPlayer). Started from Flutter with a
+ * "payload" map (title, qualities + urls, subtitles, start position, …);
+ * reports progress back and asks Flutter for the next / previous episode.
  */
 @OptIn(UnstableApi::class)
-class PlayerOverlay(
-    private val activity: Activity,
-    payload: Map<*, *>,
-    private val onClosed: () -> Unit,
-) {
+class PlayerActivity : Activity() {
 
     private data class Source(
         val title: String,
@@ -72,26 +58,25 @@ class PlayerOverlay(
         val userAgent: String,
     )
 
-    private val root: FrameLayout
-    private val player: ExoPlayer
-    private val playerView: PlayerView
-    private val controls: View
-    private val loading: ProgressBar
-    private val errorView: TextView
-    private val title: TextView
-    private val btnPlay: ImageButton
-    private val btnPrev: ImageButton
-    private val btnNext: ImageButton
-    private val seek: SeekBar
-    private val txtPos: TextView
-    private val txtDur: TextView
-    private val txtSpeed: TextView
-    private val txtQuality: TextView
-    private val txtSubs: TextView
-    private val txtTimer: TextView
-    private val btnSubs: View
+    private lateinit var player: ExoPlayer
+    private lateinit var playerView: PlayerView
+    private lateinit var controls: View
+    private lateinit var loading: ProgressBar
+    private lateinit var errorView: TextView
+    private lateinit var title: TextView
+    private lateinit var btnPlay: ImageButton
+    private lateinit var btnPrev: ImageButton
+    private lateinit var btnNext: ImageButton
+    private lateinit var seek: SeekBar
+    private lateinit var txtPos: TextView
+    private lateinit var txtDur: TextView
+    private lateinit var txtSpeed: TextView
+    private lateinit var txtQuality: TextView
+    private lateinit var txtSubs: TextView
+    private lateinit var txtTimer: TextView
+    private lateinit var btnSubs: View
 
-    private var src: Source
+    private lateinit var src: Source
     private var subCode: String? = null
     private var speed = 1.0f
     private var zoom = false
@@ -106,12 +91,11 @@ class PlayerOverlay(
 
     private val handler = Handler(Looper.getMainLooper())
     private val hideRunnable = Runnable {
-        if (!closed && player.isPlaying && !popupOpen && !seeking) setControls(false)
+        if (player.isPlaying && !popupOpen && !seeking) setControls(false)
     }
     private var lastProgressSent = 0L
     private val tick = object : Runnable {
         override fun run() {
-            if (closed) return
             updateTime()
             val now = System.currentTimeMillis()
             if (now - lastProgressSent > 10_000) {
@@ -132,111 +116,97 @@ class PlayerOverlay(
 
     // ------------------------------------------------------------ lifecycle
 
-    init {
-        val content = LayoutInflater.from(activity).inflate(R.layout.activity_player, null)
-        root = object : FrameLayout(activity) {
-            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-                onTouch(ev) { super.dispatchTouchEvent(it) }
-                return true // never let touches through to Flutter underneath
-            }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_player)
+        hideSystemBars()
 
-            override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
-                onGenericMotion(ev)
-                super.dispatchGenericMotionEvent(ev)
-                return true
-            }
+        playerView = findViewById(R.id.player_view)
+        controls = findViewById(R.id.controls)
+        loading = findViewById(R.id.loading)
+        errorView = findViewById(R.id.error)
+        title = findViewById(R.id.title)
+        btnPlay = findViewById(R.id.btn_play)
+        btnPrev = findViewById(R.id.btn_prev)
+        btnNext = findViewById(R.id.btn_next)
+        seek = findViewById(R.id.seek)
+        txtPos = findViewById(R.id.txt_pos)
+        txtDur = findViewById(R.id.txt_dur)
+        txtSpeed = findViewById(R.id.txt_speed)
+        txtQuality = findViewById(R.id.txt_quality)
+        txtSubs = findViewById(R.id.txt_subs)
+        txtTimer = findViewById(R.id.txt_timer)
+        btnSubs = findViewById(R.id.btn_subs)
+
+        @Suppress("DEPRECATION")
+        val payload = intent.getSerializableExtra("payload") as? Map<*, *>
+        if (payload == null) {
+            finish()
+            return
         }
-        root.isClickable = true
-        root.isFocusable = true
-        root.isFocusableInTouchMode = true
-        root.setBackgroundColor(Color.BLACK)
-        root.addView(content, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-
-        playerView = root.findViewById(R.id.player_view)
-        controls = root.findViewById(R.id.controls)
-        loading = root.findViewById(R.id.loading)
-        errorView = root.findViewById(R.id.error)
-        title = root.findViewById(R.id.title)
-        btnPlay = root.findViewById(R.id.btn_play)
-        btnPrev = root.findViewById(R.id.btn_prev)
-        btnNext = root.findViewById(R.id.btn_next)
-        seek = root.findViewById(R.id.seek)
-        txtPos = root.findViewById(R.id.txt_pos)
-        txtDur = root.findViewById(R.id.txt_dur)
-        txtSpeed = root.findViewById(R.id.txt_speed)
-        txtQuality = root.findViewById(R.id.txt_quality)
-        txtSubs = root.findViewById(R.id.txt_subs)
-        txtTimer = root.findViewById(R.id.txt_timer)
-        btnSubs = root.findViewById(R.id.btn_subs)
-
         src = parse(payload)
 
         val dataSource = DefaultHttpDataSource.Factory()
             .setUserAgent(src.userAgent.ifEmpty { null })
             .setAllowCrossProtocolRedirects(true)
-        player = ExoPlayer.Builder(activity)
+        player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()
         playerView.player = player
-        // Keep the video surface above Flutter's own SurfaceView.
-        (playerView.videoSurfaceView as? SurfaceView)?.setZOrderMediaOverlay(true)
-    }
-
-    fun show() {
-        // (registered here: these members are initialized after the init block)
         player.addListener(playerListener)
+
         bindControls()
-        activity.addContentView(root, ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        root.requestFocus()
-        hideSystemBars()
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT
+            ) { close() }
+        }
+
         load(src.startMs)
         handler.post(tick)
         setControls(true)
     }
 
-    /** The activity went to the background. */
-    fun onStop() {
-        if (!closed) {
+    override fun onStop() {
+        super.onStop()
+        if (::player.isInitialized && !closed) {
             player.pause()
             sendProgress()
         }
     }
 
-    /** Closes the player; returns false if it was already closed. */
-    fun close(): Boolean {
-        if (closed) return false
-        sendClosed() // sets closed = true
+    override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        controls.animate().cancel()
-        player.release()
-        (root.parent as? ViewGroup)?.removeView(root)
-        showSystemBars()
-        onClosed()
-        return true
+        if (::player.isInitialized) {
+            if (!closed) sendClosed()
+            player.release()
+        }
+        super.onDestroy()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = close()
+
+    private fun close() {
+        if (closed) return
+        sendClosed()
+        player.pause()
+        finish()
     }
 
     private fun hideSystemBars() {
         if (Build.VERSION.SDK_INT >= 30) {
-            activity.window.insetsController?.let {
+            window.insetsController?.let {
                 it.hide(WindowInsets.Type.systemBars())
                 it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             }
         } else {
             @Suppress("DEPRECATION")
-            activity.window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
                 or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
-        }
-    }
-
-    private fun showSystemBars() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            activity.window.insetsController?.show(WindowInsets.Type.systemBars())
-        } else {
-            @Suppress("DEPRECATION")
-            activity.window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
         }
     }
 
@@ -295,22 +265,20 @@ class PlayerOverlay(
 
     // -------------------------------------------------------------- controls
 
-    private fun view(id: Int): View = root.findViewById(id)
-
     private fun bindControls() {
-        view(R.id.btn_back).setOnClickListener { close() }
+        findViewById<View>(R.id.btn_back).setOnClickListener { close() }
         btnPlay.setOnClickListener { togglePlay() }
-        view(R.id.btn_rew).setOnClickListener { seekBy(-10_000) }
-        view(R.id.btn_ffwd).setOnClickListener { seekBy(10_000) }
+        findViewById<View>(R.id.btn_rew).setOnClickListener { seekBy(-10_000) }
+        findViewById<View>(R.id.btn_ffwd).setOnClickListener { seekBy(10_000) }
         btnPrev.setOnClickListener { requestEpisode(-1) }
         btnNext.setOnClickListener { requestEpisode(1) }
-        view(R.id.btn_aspect).setOnClickListener {
+        findViewById<View>(R.id.btn_aspect).setOnClickListener {
             zoom = !zoom
             playerView.resizeMode = if (zoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             else AspectRatioFrameLayout.RESIZE_MODE_FIT
         }
 
-        view(R.id.btn_speed).setOnClickListener { v ->
+        findViewById<View>(R.id.btn_speed).setOnClickListener { v ->
             val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
             menu(v, speeds.map { "${it}x" }, speeds.indexOf(speed)) { i ->
                 speed = speeds[i]
@@ -319,7 +287,7 @@ class PlayerOverlay(
             }
         }
 
-        view(R.id.btn_quality).setOnClickListener { v ->
+        findViewById<View>(R.id.btn_quality).setOnClickListener { v ->
             val order = src.qualities.indices.sortedByDescending { rank(src.qualities[it]) }
             menu(v, order.map { src.qualities[it] }, order.indexOf(src.selected)) { i ->
                 val q = order[i]
@@ -342,7 +310,7 @@ class PlayerOverlay(
             }
         }
 
-        view(R.id.btn_timer).setOnClickListener { v ->
+        findViewById<View>(R.id.btn_timer).setOnClickListener { v ->
             val opts = listOf(0, 15, 30, 45, 60, -1)
             val labels = listOf("Off", "15 minutes", "30 minutes", "45 minutes", "1 hour", "End of video")
             val current = when {
@@ -368,7 +336,7 @@ class PlayerOverlay(
             }
         }
 
-        view(R.id.btn_external).setOnClickListener { v ->
+        findViewById<View>(R.id.btn_external).setOnClickListener { v ->
             menu(v, listOf("Open in external player", "Copy video link"), -1) { i ->
                 val url = src.urls.getOrNull(src.selected) ?: return@menu
                 if (i == 0) {
@@ -378,12 +346,12 @@ class PlayerOverlay(
                             setDataAndType(Uri.parse(url), "video/*")
                             putExtra("title", src.title)
                         }
-                        activity.startActivity(Intent.createChooser(intent, "Open with"))
+                        startActivity(Intent.createChooser(intent, "Open with"))
                     } catch (e: Exception) {
                         toast("No video player app found")
                     }
                 } else {
-                    val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("video", url))
                     toast("Video link copied")
                 }
@@ -394,12 +362,10 @@ class PlayerOverlay(
             override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
                 if (fromUser) txtPos.text = fmt(player.duration.coerceAtLeast(0) * p / 1000)
             }
-
             override fun onStartTrackingTouch(sb: SeekBar) {
                 seeking = true
                 handler.removeCallbacks(hideRunnable)
             }
-
             override fun onStopTrackingTouch(sb: SeekBar) {
                 seeking = false
                 val d = player.duration
@@ -410,16 +376,16 @@ class PlayerOverlay(
     }
 
     private fun menu(anchor: View, items: List<String>, checked: Int, onPick: (Int) -> Unit) {
-        val pm = PopupMenu(activity, anchor)
+        val pm = PopupMenu(this, anchor)
         items.forEachIndexed { i, t -> pm.menu.add(0, i, i, t) }
         if (checked >= 0) {
             pm.menu.setGroupCheckable(0, true, true)
             pm.menu.getItem(checked).isChecked = true
         }
-        pm.setOnMenuItemClickListener { if (!closed) onPick(it.itemId); true }
+        pm.setOnMenuItemClickListener { onPick(it.itemId); true }
         pm.setOnDismissListener {
             popupOpen = false
-            if (!closed) scheduleHide()
+            scheduleHide()
         }
         popupOpen = true
         handler.removeCallbacks(hideRunnable)
@@ -449,9 +415,7 @@ class PlayerOverlay(
     }
 
     private fun setControls(visible: Boolean) {
-        if (closed) return
         if (visible) {
-            controls.animate().cancel()
             controls.visibility = View.VISIBLE
             controls.animate().alpha(1f).setDuration(150).start()
             updateTime()
@@ -464,16 +428,16 @@ class PlayerOverlay(
 
     private fun scheduleHide() {
         handler.removeCallbacks(hideRunnable)
-        if (!closed) handler.postDelayed(hideRunnable, 4000)
+        handler.postDelayed(hideRunnable, 4000)
     }
 
     private val controlsShown get() = controls.visibility == View.VISIBLE && controls.alpha > 0.5f
 
     private val gestures by lazy {
-        GestureDetector(activity, object : GestureDetector.SimpleOnGestureListener() {
+        GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDoubleTap(e: MotionEvent): Boolean {
-                val w = root.width
-                val h = root.height
+                val w = window.decorView.width
+                val h = window.decorView.height
                 if (e.y < h * 0.2f || e.y > h * 0.8f) return false
                 when {
                     e.x < w / 3f -> seekBy(-10_000)
@@ -485,63 +449,61 @@ class PlayerOverlay(
         })
     }
 
-    private fun onTouch(ev: MotionEvent, dispatch: (MotionEvent) -> Boolean) {
-        if (closed) return
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             if (!controlsShown) {
                 // First touch only reveals the controls.
                 swallowGesture = true
                 setControls(true)
-                return
+                return true
             }
             swallowGesture = false
         }
         if (swallowGesture) {
             if (ev.actionMasked == MotionEvent.ACTION_UP ||
                 ev.actionMasked == MotionEvent.ACTION_CANCEL) swallowGesture = false
-            return
+            return true
         }
         scheduleHide()
         gestures.onTouchEvent(ev)
-        dispatch(ev)
+        return super.dispatchTouchEvent(ev)
     }
 
-    private fun onGenericMotion(ev: MotionEvent) {
-        if (closed) return
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE ||
             ev.actionMasked == MotionEvent.ACTION_SCROLL) {
             if (!controlsShown) setControls(true) else scheduleHide()
         }
+        return super.dispatchGenericMotionEvent(ev)
     }
 
-    /** Key events forwarded by MainActivity; true when handled. */
-    fun onKey(event: KeyEvent): Boolean {
-        if (closed) return false
-        val code = event.keyCode
-        if (code == KeyEvent.KEYCODE_ESCAPE || code == KeyEvent.KEYCODE_BACK) {
-            if (event.action == KeyEvent.ACTION_UP) close()
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK -> {
+                    close(); return true
+                }
+                KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    togglePlay(); setControls(true); return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                    seekBy(-10_000); setControls(true); return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                    seekBy(10_000); setControls(true); return true
+                }
+            }
+        } else if (event.action == KeyEvent.ACTION_UP &&
+            (event.keyCode == KeyEvent.KEYCODE_ESCAPE || event.keyCode == KeyEvent.KEYCODE_BACK)) {
             return true
         }
-        val ours = code == KeyEvent.KEYCODE_SPACE || code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
-            code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT ||
-            code == KeyEvent.KEYCODE_MEDIA_REWIND || code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
-        if (!ours) return false
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            when (code) {
-                KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> togglePlay()
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> seekBy(-10_000)
-                else -> seekBy(10_000)
-            }
-            setControls(true)
-        }
-        return true
+        return super.dispatchKeyEvent(event)
     }
 
     // ---------------------------------------------------------------- player
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
-            if (closed) return
             loading.visibility =
                 if (state == Player.STATE_BUFFERING || state == Player.STATE_IDLE) View.VISIBLE
                 else View.GONE
@@ -551,13 +513,11 @@ class PlayerOverlay(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (closed) return
             updatePlayButton()
             if (isPlaying) scheduleHide() else if (!controlsShown) setControls(true)
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            if (closed) return
             showError("Playback error: ${error.errorCodeName}\n${error.message ?: ""}")
         }
     }
@@ -583,7 +543,6 @@ class PlayerOverlay(
         loading.visibility = View.VISIBLE
         bridge("playerRequest", mapOf("dir" to dir)) { r ->
             requesting = false
-            if (closed) return@bridge
             val m = r as? Map<*, *>
             if (m == null || m["error"] != null) {
                 loading.visibility = View.GONE
@@ -622,14 +581,12 @@ class PlayerOverlay(
     }
 
     private fun updatePlayButton() {
-        btnPlay.setImageResource(
-            if (player.playWhenReady && player.playbackState != Player.STATE_ENDED)
-                R.drawable.ic_pause else R.drawable.ic_play
-        )
+        btnPlay.setImageResource(if (player.playWhenReady &&
+            player.playbackState != Player.STATE_ENDED) R.drawable.ic_pause else R.drawable.ic_play)
     }
 
     private fun updateTime() {
-        if (closed) return
+        if (!::player.isInitialized) return
         val d = player.duration.coerceAtLeast(0)
         val p = player.currentPosition.coerceAtLeast(0)
         if (!seeking) {
@@ -650,12 +607,12 @@ class PlayerOverlay(
         return if (h > 0) "%02d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
     }
 
-    private fun toast(s: String) = Toast.makeText(activity, s, Toast.LENGTH_SHORT).show()
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
     // ---------------------------------------------------------------- bridge
 
     private fun sendProgress() {
-        if (closed) return
+        if (!::player.isInitialized) return
         bridge("playerProgress", mapOf(
             "positionMs" to player.currentPosition,
             "durationMs" to player.duration.coerceAtLeast(0),
@@ -664,9 +621,8 @@ class PlayerOverlay(
 
     private fun sendClosed() {
         if (closed) return
-        val pos = player.currentPosition
         closed = true
-        bridge("playerClosed", mapOf("positionMs" to pos))
+        bridge("playerClosed", mapOf("positionMs" to player.currentPosition))
     }
 
     private fun bridge(method: String, args: Any?, onResult: ((Any?) -> Unit)? = null) {

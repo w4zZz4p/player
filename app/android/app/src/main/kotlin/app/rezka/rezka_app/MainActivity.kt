@@ -1,10 +1,6 @@
 package app.rezka.rezka_app
 
 import android.content.Intent
-import android.os.Build
-import android.view.KeyEvent
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import android.net.Uri
 import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
@@ -13,68 +9,11 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     companion object {
-        /** Used by PlayerOverlay to talk to Dart. */
+        /** Used by PlayerActivity to talk to Dart while it is in front. */
         var channel: MethodChannel? = null
     }
 
     private fun prefs() = getSharedPreferences("rezka_settings", MODE_PRIVATE)
-
-    // ------------------------------------------------------ native player
-
-    private var player: PlayerOverlay? = null
-    private var backCallback: Any? = null // OnBackInvokedCallback on API 33+
-
-    private fun openPlayer(payload: Map<*, *>) {
-        player?.close()
-        val overlay = PlayerOverlay(this, payload) {
-            player = null
-            unregisterBack()
-        }
-        player = overlay
-        overlay.show()
-        registerBack()
-    }
-
-    /** On API 33+ Flutter takes back via OnBackInvokedCallback; get in front of it. */
-    private fun registerBack() {
-        if (Build.VERSION.SDK_INT >= 33 && backCallback == null) {
-            val cb = OnBackInvokedCallback { player?.close() }
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_OVERLAY, cb)
-            backCallback = cb
-        }
-    }
-
-    private fun unregisterBack() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            (backCallback as? OnBackInvokedCallback)?.let {
-                onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it)
-            }
-        }
-        backCallback = null
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (player?.close() == true) return
-        @Suppress("DEPRECATION")
-        super.onBackPressed()
-    }
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (player?.onKey(event) == true) return true
-        return super.dispatchKeyEvent(event)
-    }
-
-    override fun onStop() {
-        player?.onStop()
-        super.onStop()
-    }
-
-    override fun onDestroy() {
-        player?.close()
-        super.onDestroy()
-    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -115,13 +54,15 @@ class MainActivity : FlutterActivity() {
                         prefs().edit().remove(call.argument<String>("key")).apply()
                         result.success(null)
                     }
-                    // Native full-screen player layer (see PlayerOverlay).
+                    // Native full-screen player (see PlayerActivity).
                     "openPlayer" -> {
-                        val args = call.arguments as? Map<*, *>
+                        @Suppress("UNCHECKED_CAST")
+                        val args = call.arguments as? Map<String, Any?>
                         if (args == null) {
                             result.error("BAD_ARGS", "payload missing", null)
                         } else {
-                            openPlayer(args)
+                            startActivity(Intent(this, PlayerActivity::class.java)
+                                .putExtra("payload", HashMap(args)))
                             result.success(null)
                         }
                     }
