@@ -8,6 +8,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private fun prefs() = getSharedPreferences("rezka_settings", MODE_PRIVATE)
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rezka/native")
@@ -21,6 +23,23 @@ class MainActivity : FlutterActivity() {
                     "clearCookies" -> {
                         CookieManager.getInstance().removeAllCookies(null)
                         CookieManager.getInstance().flush()
+                        result.success(null)
+                    }
+                    // Settings storage (replaces the shared_preferences plugin).
+                    "prefsGetAll" -> {
+                        val all = prefs().all
+                            .filterValues { it is String }
+                            .mapValues { it.value as String }
+                        result.success(all)
+                    }
+                    "prefsSet" -> {
+                        prefs().edit()
+                            .putString(call.argument<String>("key"), call.argument<String>("value"))
+                            .apply()
+                        result.success(null)
+                    }
+                    "prefsRemove" -> {
+                        prefs().edit().remove(call.argument<String>("key")).apply()
                         result.success(null)
                     }
                     // Hand a video url to an external player app.

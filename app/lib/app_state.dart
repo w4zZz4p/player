@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'native.dart';
 
 import 'api/api.dart';
 
@@ -27,14 +27,14 @@ class WatchProgress {
 
 /// App-wide state: the HdRezka session, persisted settings, history.
 class AppState extends ChangeNotifier {
-  late SharedPreferences _prefs;
+  late Prefs _prefs;
   late HdRezkaSession session;
 
   List<SearchItem> history = [];
   Map<String, WatchProgress> progress = {};
 
   Future<void> init() async {
-    _prefs = await SharedPreferences.getInstance();
+    _prefs = await Prefs.getInstance();
     _buildSession();
     history = (_decodeList(_prefs.getString('history')))
         .map((e) => SearchItem.fromJson(Map<String, dynamic>.from(e)))

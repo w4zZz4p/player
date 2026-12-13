@@ -14,3 +14,28 @@ class Native {
   static Future<void> openVideo(String url, {String? title}) =>
       _ch.invokeMethod('openVideo', {'url': url, 'title': title});
 }
+
+/// Key/value settings stored in Android SharedPreferences through the app's
+/// own channel. Replaces the shared_preferences plugin, whose Android side now
+/// needs the `jni` bridge that some APK runners (e.g. macapk) can't load.
+class Prefs {
+  final Map<String, String> _cache;
+  Prefs._(this._cache);
+
+  static Future<Prefs> getInstance() async {
+    final all = await Native._ch.invokeMapMethod<String, String>('prefsGetAll');
+    return Prefs._({...?all});
+  }
+
+  String? getString(String key) => _cache[key];
+
+  Future<void> setString(String key, String value) async {
+    _cache[key] = value;
+    await Native._ch.invokeMethod('prefsSet', {'key': key, 'value': value});
+  }
+
+  Future<void> remove(String key) async {
+    _cache.remove(key);
+    await Native._ch.invokeMethod('prefsRemove', {'key': key});
+  }
+}
