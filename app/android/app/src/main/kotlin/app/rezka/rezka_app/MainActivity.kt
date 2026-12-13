@@ -2,8 +2,11 @@ package app.rezka.rezka_app
 
 import android.content.Intent
 import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterSurfaceView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
@@ -14,6 +17,38 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun prefs() = getSharedPreferences("rezka_settings", MODE_PRIVATE)
+
+    private var playerOpened = false
+
+    override fun onResume() {
+        super.onResume()
+        if (playerOpened) {
+            playerOpened = false
+            // macapk moves its renderer to the player's video surface and does
+            // not move it back when this activity returns (blank, frozen UI).
+            // Re-attaching Flutter's SurfaceView makes it pick it up again.
+            window.decorView.post { reattachFlutterSurface() }
+        }
+    }
+
+    private fun reattachFlutterSurface() {
+        val sv = findView(window.decorView) { it is FlutterSurfaceView } ?: return
+        val parent = sv.parent as? ViewGroup ?: return
+        val index = parent.indexOfChild(sv)
+        val lp = sv.layoutParams
+        parent.removeViewAt(index)
+        parent.addView(sv, index, lp)
+    }
+
+    private fun findView(v: View, match: (View) -> Boolean): View? {
+        if (match(v)) return v
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                findView(v.getChildAt(i), match)?.let { return it }
+            }
+        }
+        return null
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -61,6 +96,7 @@ class MainActivity : FlutterActivity() {
                         if (args == null) {
                             result.error("BAD_ARGS", "payload missing", null)
                         } else {
+                            playerOpened = true
                             startActivity(Intent(this, PlayerActivity::class.java)
                                 .putExtra("payload", HashMap(args)))
                             result.success(null)
