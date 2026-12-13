@@ -5,5 +5,5 @@ import android.util.Log
 /** Debug lines; they show up in macapk's app log as "[I] RezkaDbg: …". */
 object Dbg {
     const val BUILD = "dbg-4"
-    fun log(msg: String) = Log.i("RezkaDbg", msg)
+    fun log(msg: String) { Log.i("RezkaDbg", msg) }
 }
