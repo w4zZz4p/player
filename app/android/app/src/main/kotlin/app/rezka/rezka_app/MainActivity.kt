@@ -2,18 +2,22 @@ package app.rezka.rezka_app
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterSurfaceView
 import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -213,8 +217,43 @@ class MainActivity : FlutterActivity() {
                             result.error("NO_PLAYER", e.message, null)
                         }
                     }
+                    // In-app updates (lib/updater.dart): APK location and installer.
+                    "updateApkPath" -> {
+                        result.success(File(File(cacheDir, "updates"), "rezka.apk").absolutePath)
+                    }
+                    "installApk" -> {
+                        try {
+                            result.success(installApk(File(call.argument<String>("path") ?: "")))
+                        } catch (e: Exception) {
+                            result.error("INSTALL_FAILED", e.message, null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /**
+     * Opens the system installer for [apk]. Returns false if Android first needs
+     * the user to allow installs from this app; that settings page is opened.
+     */
+    private fun installApk(apk: File): Boolean {
+        require(apk.isFile) { "APK not found: $apk" }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")))
+                return false
+            } catch (e: Exception) {
+                // Some TV builds lack that settings page; try the installer anyway.
+            }
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
+        startActivity(Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+        return true
     }
 }

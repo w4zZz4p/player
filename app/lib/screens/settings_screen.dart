@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../main.dart';
 import '../native.dart';
+import '../updater.dart';
+import '../widgets/update_dialog.dart';
 import '../widgets/common.dart';
 import '../widgets/tv_focus.dart';
 
@@ -207,6 +209,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 },
                 child: const Text('Save priorities'),
               ),
+            ),
+            const Divider(height: 32),
+            Text('Updates', style: Theme.of(context).textTheme.titleMedium),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.info_outline),
+              title: Text('Installed: $buildLabel'),
+              subtitle: const Text('Builds come from github.com/$kUpdateRepo releases'),
+            ),
+            FocusRing(
+              child: SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                value: app.autoUpdateCheck,
+                title: const Text('Check for updates on start'),
+                onChanged: app.setAutoUpdateCheck,
+              ),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.tonalIcon(
+              icon: const Icon(Icons.system_update),
+              label: const Text('Check for updates'),
+              onPressed: () => checkForUpdateManually(context),
             ),
             const Divider(height: 32),
             OutlinedButton.icon(

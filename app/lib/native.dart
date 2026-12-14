@@ -17,6 +17,15 @@ class Native {
   /// Opens [url] in an external video player app (VLC, MX Player, …).
   static Future<void> openVideo(String url, {String? title}) =>
       _ch.invokeMethod('openVideo', {'url': url, 'title': title});
+
+  /// Where a downloaded update APK is stored (app cache).
+  static Future<String> updateApkPath() async =>
+      (await _ch.invokeMethod<String>('updateApkPath'))!;
+
+  /// Starts the system installer for [path]. False when Android first asks the
+  /// user to allow installs from this app (the settings page is opened).
+  static Future<bool> installApk(String path) async =>
+      (await _ch.invokeMethod<bool>('installApk', {'path': path})) ?? false;
 }
 
 /// Key/value settings stored in Android SharedPreferences through the app's

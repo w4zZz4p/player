@@ -6,6 +6,7 @@ import '../api/api.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/update_dialog.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
 
@@ -39,6 +40,11 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     app.addListener(_onApp);
     _load();
+    if (app.autoUpdateCheck) {
+      Future.delayed(const Duration(seconds: 3), () {
+        if (mounted) checkForUpdateOnStart(context);
+      });
+    }
   }
 
   @override

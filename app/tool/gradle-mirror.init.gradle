@@ -1,0 +1,26 @@
+// Installed into $GRADLE_USER_HOME/init.d by docker_build.sh.
+// repo.maven.apache.org rate-limits shared CI runners (HTTP 429), which broke the
+// build; Google's mirror of Maven Central is tried first for every build
+// (including Flutter's included Gradle build), the original repositories after it.
+def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+def preferMirror = { RepositoryHandler repos ->
+    if (repos.findByName('MavenCentralMirror') == null) {
+        def mirror = repos.maven {
+            name = 'MavenCentralMirror'
+            url = mirrorUrl
+        }
+        repos.remove(mirror)
+        repos.addFirst(mirror)
+    }
+}
+
+beforeSettings { settings ->
+    preferMirror(settings.pluginManagement.repositories)
+    preferMirror(settings.buildscript.repositories)
+}
+
+allprojects {
+    preferMirror(buildscript.repositories)
+    preferMirror(repositories)
+}

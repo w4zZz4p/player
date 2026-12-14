@@ -17,9 +17,52 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Gradle + pub downloads, kept between runs: fewer requests to Maven Central,
+      # which rate-limits runners (HTTP 429 failed the build).
+      - name: Restore Gradle / pub cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/rezka
+          key: rezka-${{ runner.os }}-${{ hashFiles('app/android/**/*.gradle.kts', 'app/android/gradle/wrapper/*', 'app/pubspec.lock', 'docker/Dockerfile') }}
+          restore-keys: rezka-${{ runner.os }}-
+
+      # A fixed release key, so each new APK installs over the previous one
+      # (the in-app updater relies on it). Without the secrets the build falls
+      # back to a throw-away debug key.
+      - name: Set up signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::RELEASE_KEYSTORE_B64 is not set: APK is signed with a random debug key and cannot update an installed copy."
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > app/android/release.jks
+          cat > app/android/key.properties <<EOF
+          storeFile=release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEYSTORE_PASSWORD
+          keyAlias=${KEY_ALIAS:-rezka}
+          EOF
+
       # Same Docker toolchain as local builds (./build.sh); runs natively on x86_64.
+      # The commit and run number are baked in for the in-app update check.
       - name: Build APK in Docker
-        run: ./build.sh
+        run: |
+          REZKA_CACHE_DIR="$HOME/.cache/rezka" ./build.sh \
+            --build-number=${{ github.run_number }} \
+            --dart-define=GIT_SHA=$GITHUB_SHA \
+            --dart-define=BUILD_NUMBER=${{ github.run_number }}
+
+      # The container wrote the cache as root; hand it back so actions/cache can save it.
+      - name: Prepare cache for saving
+        if: always()
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" ~/.cache/rezka || true
+          rm -rf ~/.cache/rezka/gradle/daemon
+          find ~/.cache/rezka/gradle -name '*.lock' -delete 2>/dev/null || true
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

@@ -102,6 +102,22 @@ class AppState extends ChangeNotifier {
   /// Preferred quality, e.g. "1080p"; null = highest available.
   /// Flutter draws through a TextureView instead of its own SurfaceView
   /// (read natively at startup; see MainActivity.getRenderMode).
+  /// Check GitHub for a newer build when the app starts (on by default).
+  bool get autoUpdateCheck => _prefs.getString('autoUpdateCheck') != 'off';
+
+  Future<void> setAutoUpdateCheck(bool on) async {
+    if (on) {
+      await _prefs.remove('autoUpdateCheck');
+    } else {
+      await _prefs.setString('autoUpdateCheck', 'off');
+    }
+    notifyListeners();
+  }
+
+  /// Release sha the user chose to skip in the startup prompt.
+  String? get skippedUpdate => _prefs.getString('skippedUpdate');
+  Future<void> setSkippedUpdate(String sha) => _prefs.setString('skippedUpdate', sha);
+
   bool get textureRendering => _prefs.getString('renderMode') == 'texture';
 
   Future<void> setTextureRendering(bool on) async {

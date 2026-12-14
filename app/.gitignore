@@ -11,3 +11,5 @@ android/local.properties
 android/key.properties
 **/GeneratedPluginRegistrant.*
 android/.kotlin/
+android/*.jks
+android/*.keystore
