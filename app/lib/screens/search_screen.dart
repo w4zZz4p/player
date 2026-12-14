@@ -6,6 +6,7 @@ import '../api/api.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/tv_focus.dart';
 
 /// Live suggestions via `fast_search`; submit runs `advanced_search` (paged),
 /// falling back to the suggestions when the search page is protected.
@@ -94,6 +95,9 @@ class _SearchScreenState extends State<SearchScreen> {
             contentPadding: EdgeInsets.symmetric(vertical: 10),
             border: OutlineInputBorder(
                 borderSide: BorderSide.none, borderRadius: BorderRadius.all(Radius.circular(4))),
+            focusedBorder: OutlineInputBorder(
+                borderSide: BorderSide(color: Colors.white, width: 2),
+                borderRadius: BorderRadius.all(Radius.circular(4))),
           ),
           onChanged: _onChanged,
           onSubmitted: (q) {
@@ -130,7 +134,8 @@ class _SearchScreenState extends State<SearchScreen> {
                   separatorBuilder: (_, __) => const Divider(height: 1, color: Palette.surface),
                   itemBuilder: (context, i) {
                     final s = _suggestions[i];
-                    return ListTile(
+                    return FocusRing(
+                      child: ListTile(
                       leading: const Icon(Icons.play_circle_outline, color: Palette.muted),
                       title: Text(s.title),
                       subtitle: Text(Uri.parse(s.url).path.split('/').skip(1).first),
@@ -141,6 +146,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                   color: Palette.green, fontWeight: FontWeight.bold))
                           : null,
                       onTap: () => openDetails(context, s),
+                    ),
                     );
                   },
                 ),

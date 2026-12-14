@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -138,6 +140,9 @@ class PlayerActivity : Activity() {
         txtSubs = findViewById(R.id.txt_subs)
         txtTimer = findViewById(R.id.txt_timer)
         btnSubs = findViewById(R.id.btn_subs)
+        // Only the control buttons take remote focus, never the video surface.
+        playerView.isFocusable = false
+        playerView.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
 
         @Suppress("DEPRECATION")
         val payload = intent.getSerializableExtra("payload") as? Map<*, *>
@@ -367,6 +372,12 @@ class PlayerActivity : Activity() {
             }
         }
 
+        // Seek bar focused with the remote: white, thicker thumb.
+        seek.setOnFocusChangeListener { _, focused ->
+            seek.thumbTintList = ColorStateList.valueOf(if (focused) Color.WHITE else 0xFFE50914.toInt())
+            seek.scaleY = if (focused) 1.5f else 1f
+        }
+
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
                 if (fromUser) txtPos.text = fmt(player.duration.coerceAtLeast(0) * p / 1000)
@@ -428,6 +439,8 @@ class PlayerActivity : Activity() {
             controls.visibility = View.VISIBLE
             controls.animate().alpha(1f).setDuration(150).start()
             updateTime()
+            // Remote: give the controls focus (no-op in touch mode).
+            if (!controls.hasFocus()) btnPlay.requestFocus()
             scheduleHide()
         } else {
             controls.animate().alpha(0f).setDuration(200)
@@ -486,20 +499,65 @@ class PlayerActivity : Activity() {
         return super.dispatchGenericMotionEvent(ev)
     }
 
+    private fun isDpad(code: Int) = when (code) {
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+        KeyEvent.KEYCODE_NUMPAD_ENTER -> true
+        else -> false
+    }
+
+    /**
+     * TV remote: while the controls are hidden, left/right seek and any other
+     * D-pad key just reveals them (focus lands on play/pause). While they are
+     * shown, the D-pad moves focus between all buttons; left/right on the
+     * focused seek bar seek by 10 s.
+     */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
         if (event.action == KeyEvent.ACTION_DOWN) {
-            when (event.keyCode) {
+            when (code) {
                 KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK -> {
                     close(); return true
                 }
-                KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                KeyEvent.KEYCODE_HEADSETHOOK -> {
                     togglePlay(); setControls(true); return true
                 }
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                    if (!player.playWhenReady) togglePlay(); setControls(true); return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                    if (player.playWhenReady) togglePlay(); setControls(true); return true
+                }
+                KeyEvent.KEYCODE_MEDIA_REWIND -> {
                     seekBy(-10_000); setControls(true); return true
                 }
-                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                     seekBy(10_000); setControls(true); return true
+                }
+                KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    requestEpisode(1); return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    requestEpisode(-1); return true
+                }
+            }
+            if (isDpad(code)) {
+                if (!controlsShown) {
+                    when (code) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> seekBy(-10_000)
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> seekBy(10_000)
+                    }
+                    setControls(true)
+                    return true
+                }
+                scheduleHide()
+                if (currentFocus === seek) {
+                    when (code) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> { seekBy(-10_000); return true }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> { seekBy(10_000); return true }
+                    }
                 }
             }
         } else if (event.action == KeyEvent.ACTION_UP &&
@@ -585,6 +643,8 @@ class PlayerActivity : Activity() {
         btnNext.visibility = if (showEpisodes) View.VISIBLE else View.GONE
         btnPrev.isEnabled = src.hasPrev
         btnNext.isEnabled = src.hasNext
+        btnPrev.isFocusable = src.hasPrev
+        btnNext.isFocusable = src.hasNext
         btnPrev.alpha = if (src.hasPrev) 1f else 0.35f
         btnNext.alpha = if (src.hasNext) 1f else 0.35f
     }

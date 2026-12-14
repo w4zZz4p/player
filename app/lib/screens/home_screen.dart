@@ -206,6 +206,7 @@ class _HeroState extends State<_Hero> {
         WhiteButton(
           icon: Icons.play_arrow,
           label: 'Play',
+          autofocus: true,
           onPressed: () => openDetails(context, item),
         ),
         GreyButton(

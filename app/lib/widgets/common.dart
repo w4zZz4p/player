@@ -5,6 +5,7 @@ import '../main.dart';
 import '../screens/details_screen.dart';
 import '../screens/webview_screen.dart';
 import '../theme.dart';
+import 'tv_focus.dart';
 
 bool needsBrowser(Object? e) => e is CaptchaError || e is LoginRequiredError;
 
@@ -102,12 +103,15 @@ class Poster extends StatelessWidget {
   }
 }
 
-/// Poster tile (2:3) with a hover/press scale, title underneath.
+/// Poster tile (2:3), title underneath. Focusable with the TV remote:
+/// grows and gets a white ring while focused (or hovered with a mouse).
 class PosterCard extends StatefulWidget {
   final SearchItem item;
   final double? width;
   final bool showTitle;
-  const PosterCard({super.key, required this.item, this.width, this.showTitle = true});
+  final bool autofocus;
+  const PosterCard(
+      {super.key, required this.item, this.width, this.showTitle = true, this.autofocus = false});
 
   @override
   State<PosterCard> createState() => _PosterCardState();
@@ -115,74 +119,95 @@ class PosterCard extends StatefulWidget {
 
 class _PosterCardState extends State<PosterCard> {
   bool _hover = false;
+  bool _focus = false;
 
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
     return SizedBox(
       width: widget.width,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          onTap: () => openDetails(context, item),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: AnimatedScale(
-                  scale: _hover ? 1.05 : 1,
-                  duration: const Duration(milliseconds: 150),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Poster(url: item.image),
-                        if (item.category != null)
-                          Positioned(
-                            left: 0,
-                            top: 0,
-                            child: Container(
-                              color: Palette.red,
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                              child: Text(item.category!.label.toUpperCase(),
-                                  style: const TextStyle(
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: 0.5)),
-                            ),
-                          ),
-                        if (item.image == null)
-                          Align(
-                            alignment: Alignment.bottomCenter,
-                            child: Padding(
-                              padding: const EdgeInsets.all(8),
-                              child: Text(item.title,
-                                  textAlign: TextAlign.center,
-                                  maxLines: 3,
-                                  style: const TextStyle(fontWeight: FontWeight.bold)),
-                            ),
-                          ),
-                      ],
+      child: InkWell(
+        autofocus: widget.autofocus,
+        focusColor: Colors.transparent,
+        hoverColor: Colors.transparent,
+        splashColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        onHover: (h) => setState(() => _hover = h),
+        onFocusChange: (f) => setState(() => _focus = f),
+        onTap: () => openDetails(context, item),
+        child: ValueListenableBuilder<bool>(
+          valueListenable: keyNavigation,
+          builder: (context, keys, _) {
+            final focused = _focus && keys;
+            final lifted = focused || _hover;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: AnimatedScale(
+                    scale: lifted ? 1.06 : 1,
+                    duration: const Duration(milliseconds: 150),
+                    child: DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(4),
+                        border: focused ? Border.all(color: Colors.white, width: 3) : null,
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Poster(url: item.image),
+                            if (item.category != null)
+                              Positioned(
+                                left: 0,
+                                top: 0,
+                                child: Container(
+                                  color: Palette.red,
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                  child: Text(item.category!.label.toUpperCase(),
+                                      style: const TextStyle(
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.bold,
+                                          letterSpacing: 0.5)),
+                                ),
+                              ),
+                            if (item.image == null)
+                              Align(
+                                alignment: Alignment.bottomCenter,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(8),
+                                  child: Text(item.title,
+                                      textAlign: TextAlign.center,
+                                      maxLines: 3,
+                                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              if (widget.showTitle) ...[
-                const SizedBox(height: 6),
-                Text(item.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: Palette.text)),
-                if (item.info != null && item.info!.isNotEmpty)
-                  Text(item.info!,
+                if (widget.showTitle) ...[
+                  const SizedBox(height: 6),
+                  Text(item.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: Palette.text,
+                          fontWeight: focused ? FontWeight.bold : FontWeight.normal)),
+                  if (item.info != null && item.info!.isNotEmpty)
+                    Text(item.info!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                ],
               ],
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -197,32 +222,39 @@ class PosterRow extends StatelessWidget {
   const PosterRow({super.key, required this.title, required this.items, this.onSeeAll});
 
   static const cardWidth = 122.0;
-  static const rowHeight = 222.0;
+  static const rowHeight = 234.0;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
-          onTap: onSeeAll,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-            child: Row(children: [
-              Text(title,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              if (onSeeAll != null) ...[
-                const SizedBox(width: 6),
-                const Icon(Icons.chevron_right, color: Palette.muted),
-              ],
-            ]),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 12, 10, 2),
+          child: FocusRing(
+            child: InkWell(
+              onTap: onSeeAll,
+              borderRadius: BorderRadius.circular(4),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(title,
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  if (onSeeAll != null) ...[
+                    const SizedBox(width: 6),
+                    const Icon(Icons.chevron_right, color: Palette.muted),
+                  ],
+                ]),
+              ),
+            ),
           ),
         ),
         SizedBox(
           height: rowHeight,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            clipBehavior: Clip.none,
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
             itemCount: items.length,
             separatorBuilder: (_, __) => const SizedBox(width: 8),
             itemBuilder: (_, i) => PosterCard(item: items[i], width: cardWidth),
@@ -256,7 +288,7 @@ class PosterRowSkeleton extends StatelessWidget {
             separatorBuilder: (_, __) => const SizedBox(width: 8),
             itemBuilder: (_, __) => Container(
               width: PosterRow.cardWidth,
-              margin: const EdgeInsets.only(bottom: 34),
+              margin: const EdgeInsets.only(top: 6, bottom: 40),
               decoration: BoxDecoration(
                 color: Palette.surface,
                 borderRadius: BorderRadius.circular(4),

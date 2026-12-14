@@ -5,6 +5,7 @@ import '../main.dart';
 import '../native_player.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'tv_focus.dart';
 
 /// Tap "Play" → load the stream → choose a resolution → open the player.
 Future<void> startPlayback(
@@ -131,10 +132,13 @@ class _QualitySheetState extends State<QualitySheet> {
                       for (final q in list)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
-                          child: Material(
+                          child: FocusRing(
+                            radius: 6,
+                            child: Material(
                             color: q == recommended ? Palette.surfaceHigh : Palette.bg,
                             borderRadius: BorderRadius.circular(6),
                             child: InkWell(
+                              autofocus: q == recommended,
                               borderRadius: BorderRadius.circular(6),
                               onTap: () {
                                 app.setPreferredQuality(q);
@@ -170,6 +174,7 @@ class _QualitySheetState extends State<QualitySheet> {
                                 ]),
                               ),
                             ),
+                          ),
                           ),
                         ),
                       if (!stream.subtitles.isEmpty)

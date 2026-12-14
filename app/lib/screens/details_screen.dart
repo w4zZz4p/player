@@ -8,6 +8,7 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/play_flow.dart';
+import '../widgets/tv_focus.dart';
 
 class DetailsScreen extends StatefulWidget {
   final SearchItem item;
@@ -341,13 +342,19 @@ class _DetailsScreenState extends State<DetailsScreen> {
         _playButton(a),
         const SizedBox(height: 16),
         if (a.description.isNotEmpty)
-          GestureDetector(
-            onTap: () => setState(() => descExpanded = !descExpanded),
-            child: Text(
-              a.description,
-              maxLines: descExpanded ? null : 4,
-              overflow: descExpanded ? null : TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15, height: 1.45),
+          FocusRing(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(4),
+              onTap: () => setState(() => descExpanded = !descExpanded),
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Text(
+                  a.description,
+                  maxLines: descExpanded ? null : 4,
+                  overflow: descExpanded ? null : TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 15, height: 1.45),
+                ),
+              ),
             ),
           ),
         if (a.infoTable.isNotEmpty) ...[
@@ -386,12 +393,14 @@ class _DetailsScreenState extends State<DetailsScreen> {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           for (final p in a.otherParts)
-            InkWell(
+            FocusRing(
+              child: InkWell(
+              borderRadius: BorderRadius.circular(4),
               onTap: p.current || p.url.isEmpty
                   ? null
                   : () => openDetails(context, SearchItem(title: p.title, url: p.url)),
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
+                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
                 child: Row(children: [
                   Icon(p.current ? Icons.play_circle_fill : Icons.movie_outlined,
                       color: p.current ? Palette.red : Palette.muted),
@@ -403,6 +412,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   ),
                 ]),
               ),
+            ),
             ),
         ],
       ],
@@ -443,7 +453,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
     }
     return SizedBox(
       width: double.infinity,
-      child: WhiteButton(icon: Icons.play_arrow, label: label, onPressed: onTap),
+      child: WhiteButton(
+          icon: Icons.play_arrow, label: label, onPressed: onTap, autofocus: true),
     );
   }
 
@@ -486,7 +497,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
                 const Text('Episodes',
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
                 const Spacer(),
-                Material(
+                FocusRing(
+                  child: Material(
                   color: Palette.surfaceHigh,
                   borderRadius: BorderRadius.circular(4),
                   child: InkWell(
@@ -501,6 +513,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                       ]),
                     ),
                   ),
+                ),
                 ),
               ],
             ),
@@ -535,10 +548,11 @@ class _EpisodeTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return FocusRing(
+      child: InkWell(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
         decoration: const BoxDecoration(
           border: Border(bottom: BorderSide(color: Palette.surfaceHigh)),
         ),
@@ -573,6 +587,7 @@ class _EpisodeTile extends StatelessWidget {
           ],
         ),
       ),
+      ),
     );
   }
 }
@@ -585,7 +600,8 @@ class _SelectorButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
+    return FocusRing(
+      child: Material(
       color: Palette.surface,
       borderRadius: BorderRadius.circular(4),
       child: InkWell(
@@ -606,6 +622,7 @@ class _SelectorButton extends StatelessWidget {
             if (onTap != null) const Icon(Icons.arrow_drop_down),
           ]),
         ),
+      ),
       ),
     );
   }
@@ -637,7 +654,9 @@ class _OptionSheet<T> extends StatelessWidget {
                 shrinkWrap: true,
                 children: [
                   for (final (v, label) in options)
-                    ListTile(
+                    FocusRing(
+                      child: ListTile(
+                      autofocus: v == selected,
                       title: Text(label,
                           style: TextStyle(
                             fontWeight: v == selected ? FontWeight.bold : FontWeight.normal,
@@ -645,6 +664,7 @@ class _OptionSheet<T> extends StatelessWidget {
                       trailing:
                           v == selected ? const Icon(Icons.check, color: Palette.red) : null,
                       onTap: () => Navigator.of(context).pop(v),
+                    ),
                     ),
                 ],
               ),

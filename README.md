@@ -47,6 +47,8 @@ today's protection pages (Anubis / Cloudflare check → `CaptchaError`, "Вхо�
 - Player: quality switch, subtitles (VTT), previous / next episode, auto-next, resume position,
   open in an external player (VLC, MX…), copy the direct link
 - Settings: mirror URL, login / account cookies, preferred quality, translator priorities
+- Android TV: every card, button and field is reachable with the remote's D-pad (white focus ring);
+  in the player, Left/Right seek while the controls are hidden and move between buttons while they are shown
 
 ### Mirrors, browser checks and login
 

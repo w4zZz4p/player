@@ -4,6 +4,7 @@ import '../app_state.dart';
 import '../main.dart';
 import '../native.dart';
 import '../widgets/common.dart';
+import '../widgets/tv_focus.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -161,8 +162,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
               onChanged: app.setPreferredQuality,
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
+            FocusRing(
+              child: SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
               value: app.textureRendering,
               title: const Text('Compatibility rendering'),
               subtitle: const Text(
@@ -175,6 +177,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 setState(() {});
                 _snack('Restart the app to apply');
               },
+            ),
             ),
             const Divider(height: 32),
             Text('Translators priority', style: Theme.of(context).textTheme.titleMedium),

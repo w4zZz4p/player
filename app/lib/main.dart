@@ -6,6 +6,7 @@ import 'app_state.dart';
 import 'native_player.dart';
 import 'theme.dart';
 import 'screens/home_screen.dart';
+import 'widgets/tv_focus.dart';
 
 final app = AppState();
 
@@ -36,6 +37,7 @@ class RezkaApp extends StatelessWidget {
       title: 'Rezka',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      builder: (context, child) => DpadShortcuts(child: child!),
       home: const _Startup(),
     );
   }
@@ -72,6 +74,7 @@ class _StartupState extends State<_Startup> {
                   Text('Startup failed:\n${snap.error}', textAlign: TextAlign.center),
                   const SizedBox(height: 12),
                   FilledButton(
+                    autofocus: true,
                     onPressed: () => setState(() => _init = _start()),
                     child: const Text('Retry'),
                   ),
