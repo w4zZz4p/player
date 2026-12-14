@@ -37,8 +37,33 @@ class RezkaApp extends StatelessWidget {
       title: 'Rezka',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
-      builder: (context, child) => DpadShortcuts(child: child!),
+      builder: (context, child) => DpadShortcuts(child: _AboveNavigationBar(child: child!)),
       home: const _Startup(),
+    );
+  }
+}
+
+/// Android draws apps edge-to-edge, behind the system navigation bar. Keep every
+/// screen (and its dialogs, sheets, snackbars) above it; the bar's area is filled
+/// with the background colour. The keyboard is handled by Scaffold as before:
+/// while it is open `padding.bottom` is 0.
+class _AboveNavigationBar extends StatelessWidget {
+  final Widget child;
+  const _AboveNavigationBar({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final bottom = mq.padding.bottom;
+    return ColoredBox(
+      color: Palette.bg,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: bottom),
+        child: MediaQuery(
+          data: mq.removePadding(removeBottom: true).removeViewPadding(removeBottom: true),
+          child: child,
+        ),
+      ),
     );
   }
 }

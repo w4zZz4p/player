@@ -75,7 +75,6 @@ class PlayerActivity : Activity() {
     private lateinit var txtSpeed: TextView
     private lateinit var txtQuality: TextView
     private lateinit var txtSubs: TextView
-    private lateinit var txtTimer: TextView
     private lateinit var btnSubs: View
 
     private lateinit var src: Source
@@ -87,9 +86,6 @@ class PlayerActivity : Activity() {
     private var popupOpen = false
     private var seeking = false
     private var swallowGesture = false
-
-    private var sleepAtMs: Long = 0L      // wall-clock time to pause at, 0 = off
-    private var sleepAtEnd = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val hideRunnable = Runnable {
@@ -103,14 +99,6 @@ class PlayerActivity : Activity() {
             if (now - lastProgressSent > 10_000) {
                 lastProgressSent = now
                 sendProgress()
-            }
-            if (sleepAtMs != 0L) {
-                if (now >= sleepAtMs) {
-                    player.pause()
-                    cancelSleep()
-                } else {
-                    txtTimer.text = "${(sleepAtMs - now) / 60_000 + 1}m"
-                }
             }
             handler.postDelayed(this, 500)
         }
@@ -138,7 +126,6 @@ class PlayerActivity : Activity() {
         txtSpeed = findViewById(R.id.txt_speed)
         txtQuality = findViewById(R.id.txt_quality)
         txtSubs = findViewById(R.id.txt_subs)
-        txtTimer = findViewById(R.id.txt_timer)
         btnSubs = findViewById(R.id.btn_subs)
         // Only the control buttons take remote focus, never the video surface.
         playerView.isFocusable = false
@@ -324,32 +311,6 @@ class PlayerActivity : Activity() {
             }
         }
 
-        findViewById<View>(R.id.btn_timer).setOnClickListener { v ->
-            val opts = listOf(0, 15, 30, 45, 60, -1)
-            val labels = listOf("Off", "15 minutes", "30 minutes", "45 minutes", "1 hour", "End of video")
-            val current = when {
-                sleepAtEnd -> 5
-                sleepAtMs == 0L -> 0
-                else -> -1
-            }
-            menu(v, labels, current) { i ->
-                cancelSleep()
-                when (val m = opts[i]) {
-                    0 -> {}
-                    -1 -> {
-                        sleepAtEnd = true
-                        txtTimer.text = "End"
-                        txtTimer.visibility = View.VISIBLE
-                    }
-                    else -> {
-                        sleepAtMs = System.currentTimeMillis() + m * 60_000L
-                        txtTimer.text = "${m}m"
-                        txtTimer.visibility = View.VISIBLE
-                    }
-                }
-            }
-        }
-
         findViewById<View>(R.id.btn_external).setOnClickListener { v ->
             menu(v, listOf("Open in external player", "Copy video link"), -1) { i ->
                 val url = src.urls.getOrNull(src.selected) ?: return@menu
@@ -426,12 +387,6 @@ class PlayerActivity : Activity() {
         player.seekTo(to)
         updateTime()
         scheduleHide()
-    }
-
-    private fun cancelSleep() {
-        sleepAtMs = 0L
-        sleepAtEnd = false
-        txtTimer.visibility = View.GONE
     }
 
     private fun setControls(visible: Boolean) {
@@ -571,9 +526,7 @@ class PlayerActivity : Activity() {
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
-            loading.visibility =
-                if (state == Player.STATE_BUFFERING || state == Player.STATE_IDLE) View.VISIBLE
-                else View.GONE
+            showLoading(state == Player.STATE_BUFFERING || state == Player.STATE_IDLE)
             if (state == Player.STATE_ENDED) onEnded()
             updatePlayButton()
             updateTime()
@@ -591,10 +544,7 @@ class PlayerActivity : Activity() {
 
     private fun onEnded() {
         sendProgress()
-        if (sleepAtEnd) {
-            cancelSleep()
-            setControls(true)
-        } else if (src.hasNext) {
+        if (src.hasNext) {
             requestEpisode(1)
         } else {
             setControls(true)
@@ -607,12 +557,12 @@ class PlayerActivity : Activity() {
         requesting = true
         sendProgress()
         player.pause()
-        loading.visibility = View.VISIBLE
+        showLoading(true)
         bridge("playerRequest", mapOf("dir" to dir)) { r ->
             requesting = false
             val m = r as? Map<*, *>
             if (m == null || m["error"] != null) {
-                loading.visibility = View.GONE
+                showLoading(false)
                 toast((m?.get("error") as? String) ?: "Could not load the episode")
                 return@bridge
             }
@@ -623,7 +573,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun showError(msg: String) {
-        loading.visibility = View.GONE
+        showLoading(false)
         errorView.text = msg
         errorView.visibility = View.VISIBLE
         setControls(true)
@@ -647,6 +597,12 @@ class PlayerActivity : Activity() {
         btnNext.isFocusable = src.hasNext
         btnPrev.alpha = if (src.hasPrev) 1f else 0.35f
         btnNext.alpha = if (src.hasNext) 1f else 0.35f
+    }
+
+    /** The spinner sits where the play button is; hide the button's icon meanwhile. */
+    private fun showLoading(on: Boolean) {
+        loading.visibility = if (on) View.VISIBLE else View.GONE
+        btnPlay.imageAlpha = if (on) 0 else 255
     }
 
     private fun updatePlayButton() {

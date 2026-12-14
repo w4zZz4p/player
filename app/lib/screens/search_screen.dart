@@ -116,10 +116,14 @@ class _SearchScreenState extends State<SearchScreen> {
               },
             ),
         ],
-        bottom: _loading
-            ? const PreferredSize(
-                preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2))
-            : null,
+        // Always present: adding/removing an AppBar bottom rebuilds the title,
+        // which recreated the TextField (flicker, lost focus) on every search.
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(2),
+          child: _loading
+              ? const LinearProgressIndicator(minHeight: 2)
+              : const SizedBox(height: 2),
+        ),
       ),
       body: _submitted != null
           ? PagedGrid(

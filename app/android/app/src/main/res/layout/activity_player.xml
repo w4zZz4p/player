@@ -16,14 +16,6 @@
         app:resize_mode="fit"
         app:shutter_background_color="#FF000000" />
 
-    <ProgressBar
-        android:id="@+id/loading"
-        style="?android:attr/progressBarStyleLarge"
-        android:layout_width="64dp"
-        android:layout_height="64dp"
-        android:layout_gravity="center"
-        android:indeterminateTint="#FFE50914" />
-
     <FrameLayout
         android:id="@+id/controls"
         android:layout_width="match_parent"
@@ -83,12 +75,6 @@
             <LinearLayout android:id="@+id/btn_subs" style="@style/PlayerPill">
                 <ImageView style="@style/PlayerPillIcon" android:src="@drawable/ic_subtitles" />
                 <TextView android:id="@+id/txt_subs" style="@style/PlayerPillText" android:text="Off" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/btn_timer" style="@style/PlayerPill"
-                android:paddingStart="13dp" android:paddingEnd="13dp">
-                <ImageView style="@style/PlayerPillIcon" android:src="@drawable/ic_timer" />
-                <TextView android:id="@+id/txt_timer" style="@style/PlayerPillText" android:visibility="gone" />
             </LinearLayout>
 
             <ImageButton
@@ -200,6 +186,16 @@
                 android:src="@drawable/ic_aspect" />
         </LinearLayout>
     </FrameLayout>
+
+    <!-- Above the controls, so the play button doesn't cover it; the button is
+         hidden while this shows (PlayerActivity.showLoading). -->
+    <ProgressBar
+        android:id="@+id/loading"
+        style="?android:attr/progressBarStyleLarge"
+        android:layout_width="72dp"
+        android:layout_height="72dp"
+        android:layout_gravity="center"
+        android:indeterminateTint="#FFE50914" />
 
     <TextView
         android:id="@+id/error"
