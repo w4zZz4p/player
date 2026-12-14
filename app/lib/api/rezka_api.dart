@@ -351,6 +351,8 @@ class HdRezkaApi {
       final close = part.indexOf(']', open + 1);
       if (open < 0 || close < 0) continue;
       final quality = _stripHtml(part.substring(open + 1, close)).trim();
+      // The app leaves out "Ultra" variants (e.g. "1080p Ultra").
+      if (quality.toLowerCase().contains('ultra')) continue;
       final links = part
           .substring(close + 1)
           .split(' or ')

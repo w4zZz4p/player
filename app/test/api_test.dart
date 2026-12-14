@@ -35,7 +35,7 @@ void main() {
       ),
     );
     HdRezkaApi.parseStreamUrls(plain, s);
-    expect(s.qualities, ['360p', '720p', '1080p Ultra']);
+    expect(s.qualities, ['360p', '720p']); // 'Ultra' entries are left out
     expect(s('720'), ['https://cdn.test/a/720.mp4']);
     expect(s.subtitles.keys, ['ru', 'en']);
     expect(s.subtitles('en'), 'https://cdn.test/en.vtt');

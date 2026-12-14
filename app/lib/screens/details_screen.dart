@@ -373,34 +373,6 @@ class _DetailsScreenState extends State<DetailsScreen> {
                 style: TextStyle(color: Palette.muted)),
           ),
         if (a.type.isSeries && seriesFuture != null) _episodes(),
-        if (a.otherParts.length > 1) ...[
-          const SizedBox(height: 28),
-          const Text('More from this franchise',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          for (final p in a.otherParts)
-            FocusRing(
-              child: InkWell(
-              borderRadius: BorderRadius.circular(4),
-              onTap: p.current || p.url.isEmpty
-                  ? null
-                  : () => openDetails(context, SearchItem(title: p.title, url: p.url)),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-                child: Row(children: [
-                  Icon(p.current ? Icons.play_circle_fill : Icons.movie_outlined,
-                      color: p.current ? Palette.red : Palette.muted),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(p.title,
-                        style: TextStyle(
-                            fontWeight: p.current ? FontWeight.bold : FontWeight.normal)),
-                  ),
-                ]),
-              ),
-            ),
-            ),
-        ],
       ],
     );
   }
