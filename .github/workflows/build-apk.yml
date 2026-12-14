@@ -33,3 +33,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: app/dist/rezka.apk
+
+      # Rolling "latest" release: a plain (not zipped) rezka.apk at a fixed URL,
+      # https://github.com/<owner>/<repo>/releases/download/latest/rezka.apk
+      - name: Publish to the "latest" release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag -f latest "$GITHUB_SHA"
+          git push -f origin refs/tags/latest
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest --prerelease --title "Latest build" --notes "Built from $GITHUB_SHA"
+          fi
+          gh release upload latest app/dist/rezka.apk --clobber
+          gh release edit latest --notes "Built from ${GITHUB_SHA::7}: $(git log -1 --format=%s)"
