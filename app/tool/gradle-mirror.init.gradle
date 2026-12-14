@@ -1,26 +1,35 @@
 // Installed into $GRADLE_USER_HOME/init.d by docker_build.sh.
 // repo.maven.apache.org rate-limits shared CI runners (HTTP 429), which broke the
-// build; Google's mirror of Maven Central is tried first for every build
-// (including Flutter's included Gradle build), the original repositories after it.
+// build. Every Maven Central repository is pointed at Google's mirror of it, and
+// the mirror is also tried first for plugins (the Gradle plugin portal redirects
+// to Maven Central). Existing repositories are redirected rather than new project
+// repositories added, as Flutter's Gradle build only allows settings repositories.
 def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
 
-def preferMirror = { RepositoryHandler repos ->
-    if (repos.findByName('MavenCentralMirror') == null) {
-        def mirror = repos.maven {
-            name = 'MavenCentralMirror'
-            url = mirrorUrl
+def redirectCentral = { RepositoryHandler repos ->
+    repos.withType(MavenArtifactRepository).configureEach { repo ->
+        if (repo.url?.host == 'repo.maven.apache.org' || repo.url?.host == 'repo1.maven.org') {
+            repo.url = mirrorUrl
         }
-        repos.remove(mirror)
-        repos.addFirst(mirror)
     }
 }
 
 beforeSettings { settings ->
-    preferMirror(settings.pluginManagement.repositories)
-    preferMirror(settings.buildscript.repositories)
+    def plugins = settings.pluginManagement.repositories
+    if (plugins.findByName('MavenCentralMirror') == null) {
+        def mirror = plugins.maven {
+            name = 'MavenCentralMirror'
+            url = mirrorUrl
+        }
+        plugins.remove(mirror)
+        plugins.addFirst(mirror)
+    }
+    redirectCentral(plugins)
+    redirectCentral(settings.buildscript.repositories)
+    redirectCentral(settings.dependencyResolutionManagement.repositories)
 }
 
 allprojects {
-    preferMirror(buildscript.repositories)
-    preferMirror(repositories)
+    redirectCentral(buildscript.repositories)
+    redirectCentral(repositories)
 }
