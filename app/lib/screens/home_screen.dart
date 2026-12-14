@@ -1,24 +1,28 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../app_state.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/tv_focus.dart';
 import '../widgets/update_dialog.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
 
+/// Start page ("poster shelf"): category tabs, the title to continue, and a
+/// grid of the chosen category. Phones get a search bar and chips; wide
+/// screens (TV) put the tabs, search and settings in one top bar.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   static const sections = [
-    ('New releases', '/new/'),
+    ('New', '/new/'),
     ('Films', '/films/'),
     ('Series', '/series/'),
     ('Cartoons', '/cartoons/'),
     ('Anime', '/animation/'),
+    ('History', ''),
   ];
 
   @override
@@ -26,20 +30,15 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final _scroll = ScrollController();
-  Map<String, Future<List<SearchItem>>> _rows = {};
+  int _section = 0;
   String _sessionKey = '';
-  double _appBarOpacity = 0;
+  int _historyRev = 0;
 
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(() {
-      final o = (_scroll.offset / 200).clamp(0.0, 1.0);
-      if (o != _appBarOpacity) setState(() => _appBarOpacity = o);
-    });
+    _sessionKey = _key;
     app.addListener(_onApp);
-    _load();
     if (app.autoUpdateCheck) {
       Future.delayed(const Duration(seconds: 3), () {
         if (mounted) checkForUpdateOnStart(context);
@@ -50,324 +49,242 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     app.removeListener(_onApp);
-    _scroll.dispose();
     super.dispose();
   }
 
   String get _key => '${app.origin}|${app.session.cookies.length}|${app.userAgent}';
 
-  void _onApp() {
-    if (_key != _sessionKey) {
-      _load();
-    } else {
-      setState(() {}); // history changed
-    }
-  }
+  void _onApp() => setState(() {
+        _sessionKey = _key; // a new mirror / login reloads the grid (key below)
+        _historyRev++;
+      });
 
-  void _load() {
-    _sessionKey = _key;
-    setState(() {
-      _rows = {
-        for (final s in HomeScreen.sections) s.$2: app.session.browse(s.$2, 1),
-      };
-    });
-  }
+  void _openSearch() =>
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchScreen()));
+
+  void _openSettings() =>
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
 
   @override
   Widget build(BuildContext context) {
-    final newRow = _rows['/new/'];
+    final wide = MediaQuery.sizeOf(context).width >= kWideLayout;
+    final (label, path) = HomeScreen.sections[_section];
+    final history = path.isEmpty;
+    final pad = wide ? 48.0 : 16.0;
+    final resume = app.history.where((h) => app.progressFor(h.url) != null).take(2).toList();
+
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(kToolbarHeight),
-        child: Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.black.withValues(alpha: 0.75 + 0.25 * _appBarOpacity),
-                Colors.black.withValues(alpha: _appBarOpacity),
-              ],
-            ),
-          ),
-          child: AppBar(
-            backgroundColor: Colors.transparent,
-            title: const Text(
-              'REZKA',
-              style: TextStyle(
-                color: Palette.red,
-                fontWeight: FontWeight.w900,
-                fontSize: 26,
-                letterSpacing: 2,
+      body: SafeArea(
+        bottom: false,
+        child: PagedGrid(
+          key: ValueKey('$_sessionKey|$path|${history ? _historyRev : 0}'),
+          loader: (page) async => history
+              ? (page == 1 ? app.history : <SearchItem>[])
+              : app.session.browse(path, page),
+          verifyUrl: history ? null : '${app.origin}$path',
+          header: [
+            wide ? _tvBar(pad) : _phoneBar(pad),
+            if (resume.isNotEmpty && !history)
+              Padding(
+                padding: EdgeInsets.fromLTRB(pad, wide ? 8 : 4, pad, 0),
+                child: wide
+                    ? Row(children: [
+                        for (final (i, h) in resume.indexed) ...[
+                          if (i > 0) const SizedBox(width: 20),
+                          Expanded(child: _ContinueCard(item: h, wide: true)),
+                        ],
+                        if (resume.length == 1) const Spacer(),
+                      ])
+                    : _ContinueCard(item: resume.first, wide: false),
+              ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(pad, wide ? 28 : 22, pad, wide ? 16 : 12),
+              child: Text(
+                history ? 'History' : (_section == 0 ? 'New releases' : label),
+                style: TextStyle(fontSize: wide ? 26 : 18, fontWeight: FontWeight.w800),
               ),
             ),
-            actions: [
-              IconButton(
-                tooltip: 'Search',
-                icon: const Icon(Icons.search, size: 28),
-                onPressed: () => Navigator.of(context)
-                    .push(MaterialPageRoute(builder: (_) => const SearchScreen())),
-              ),
-              IconButton(
-                tooltip: 'Open site in browser',
-                icon: const Icon(Icons.public),
-                onPressed: () => openVerification(context),
-              ),
-              IconButton(
-                tooltip: 'Settings',
-                icon: const Icon(Icons.account_circle_outlined, size: 28),
-                onPressed: () => Navigator.of(context)
-                    .push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
-              ),
-            ],
-          ),
-        ),
-      ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          _load();
-          await Future.wait(_rows.values.map((f) => f.catchError((_) => <SearchItem>[])));
-        },
-        child: ListView(
-          controller: _scroll,
-          padding: const EdgeInsets.only(bottom: 32),
-          children: [
-            FutureBuilder<List<SearchItem>>(
-              future: newRow,
-              builder: (context, snap) {
-                if (snap.hasError) {
-                  return _BlockedHero(error: snap.error!, onRetry: _load);
-                }
-                final items = snap.data;
-                if (items == null) return const _HeroSkeleton();
-                if (items.isEmpty) return const SizedBox(height: kToolbarHeight + 24);
-                return _Hero(item: items.first);
-              },
-            ),
-            if (app.history.isNotEmpty)
-              PosterRow(title: 'Continue watching', items: app.history),
-            for (final s in HomeScreen.sections)
-              FutureBuilder<List<SearchItem>>(
-                future: _rows[s.$2],
-                builder: (context, snap) {
-                  if (snap.hasError) return const SizedBox.shrink();
-                  final items = snap.data;
-                  if (items == null) return PosterRowSkeleton(title: s.$1);
-                  if (items.isEmpty) return const SizedBox.shrink();
-                  final list = s.$2 == '/new/' && items.length > 1 ? items.sublist(1) : items;
-                  return PosterRow(
-                    title: s.$1,
-                    items: list,
-                    onSeeAll: () => Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => CategoryScreen(title: s.$1, path: s.$2),
-                    )),
-                  );
-                },
-              ),
           ],
         ),
       ),
     );
   }
+
+  Widget _phoneBar(double pad) => Padding(
+        padding: EdgeInsets.fromLTRB(pad, 12, pad, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              const Text('Rezka',
+                  style: TextStyle(
+                      fontSize: 24, fontWeight: FontWeight.w800, color: Palette.accent)),
+              const Spacer(),
+              _RoundIcon(icon: Icons.settings_outlined, tooltip: 'Settings', onTap: _openSettings),
+            ]),
+            const SizedBox(height: 12),
+            FocusRing(
+              radius: 24,
+              child: Material(
+                color: Palette.surface,
+                shape: const StadiumBorder(),
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: _openSearch,
+                  child: const SizedBox(
+                    height: 48,
+                    child: Row(children: [
+                      SizedBox(width: 16),
+                      Icon(Icons.search, color: Palette.muted),
+                      SizedBox(width: 10),
+                      Text('Search films and series',
+                          style: TextStyle(color: Palette.muted, fontSize: 15)),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              child: Row(children: [
+                for (final (i, s) in HomeScreen.sections.indexed) ...[
+                  if (i > 0) const SizedBox(width: 6),
+                  PillChip(
+                    label: s.$1,
+                    selected: i == _section,
+                    onTap: () => setState(() => _section = i),
+                  ),
+                ],
+              ]),
+            ),
+          ],
+        ),
+      );
+
+  Widget _tvBar(double pad) => Padding(
+        padding: EdgeInsets.fromLTRB(pad, 28, pad, 12),
+        child: Row(children: [
+          const Text('Rezka',
+              style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: Palette.accent)),
+          const SizedBox(width: 32),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              child: Row(children: [
+                for (final (i, s) in HomeScreen.sections.indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  PillChip(
+                    label: s.$1,
+                    large: true,
+                    selected: i == _section,
+                    autofocus: i == 0,
+                    onTap: () => setState(() => _section = i),
+                  ),
+                ],
+              ]),
+            ),
+          ),
+          const SizedBox(width: 16),
+          _RoundIcon(icon: Icons.search, tooltip: 'Search', onTap: _openSearch, size: 56),
+          const SizedBox(width: 12),
+          _RoundIcon(
+              icon: Icons.settings_outlined, tooltip: 'Settings', onTap: _openSettings, size: 56),
+        ]),
+      );
 }
 
-/// Big featured title at the top. Loads the details page for the
-/// high-quality poster and description (falls back to listing data).
-class _Hero extends StatefulWidget {
+class _RoundIcon extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final double size;
+  const _RoundIcon({required this.icon, required this.tooltip, required this.onTap, this.size = 44});
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: tooltip,
+        onPressed: onTap,
+        style: IconButton.styleFrom(
+          backgroundColor: Palette.surface,
+          fixedSize: Size(size, size),
+        ).copyWith(side: focusSide(color: Palette.accent)),
+        icon: Icon(icon, size: size * 0.5, color: Palette.text),
+      );
+}
+
+/// "Continue" card: poster, title (full), where you stopped.
+class _ContinueCard extends StatelessWidget {
   final SearchItem item;
-  const _Hero({required this.item});
-
-  @override
-  State<_Hero> createState() => _HeroState();
-}
-
-class _HeroState extends State<_Hero> {
-  HdRezkaApi? _api;
-
-  @override
-  void initState() {
-    super.initState();
-    app.session.get(widget.item.url).then((a) {
-      if (mounted) setState(() => _api = a);
-    }).catchError((_) {});
-  }
+  final bool wide;
+  const _ContinueCard({required this.item, required this.wide});
 
   @override
   Widget build(BuildContext context) {
-    final item = widget.item;
-    final image = _api?.thumbnailHQ ?? item.image;
-    final title = _api?.name ?? item.title;
-    final meta = [
-      if (_api?.releaseYear != null) '${_api!.releaseYear}',
-      if (_api != null && !_api!.rating.isEmpty) '★ ${_api!.rating.value}',
-      _api?.category.label ?? item.category?.label,
-      if (_api == null) item.info,
-    ].whereType<String>().where((s) => s.isNotEmpty).join('  •  ');
-
-    final buttons = Wrap(
-      spacing: 12,
-      runSpacing: 8,
-      children: [
-        WhiteButton(
-          icon: Icons.play_arrow,
-          label: 'Play',
-          autofocus: true,
-          onPressed: () => openDetails(context, item),
-        ),
-        GreyButton(
-          icon: Icons.info_outline,
-          label: 'More info',
-          onPressed: () => openDetails(context, item),
-        ),
-      ],
-    );
-
-    return LayoutBuilder(builder: (context, c) {
-      final wide = c.maxWidth > 640;
-      if (!wide) {
-        // Mobile: full-width poster with gradient + centered actions.
-        return SizedBox(
-          height: c.maxWidth * 1.35,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Poster(url: image, alignment: Alignment.topCenter),
-              const _BottomFade(),
-              Positioned(
-                left: 16,
-                right: 16,
-                bottom: 16,
+    final p = app.progressFor(item.url);
+    return FocusRing(
+      radius: 18,
+      child: Material(
+        color: Palette.surface,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => openDetails(context, item),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              SizedBox(
+                width: wide ? 60 : 64,
+                height: wide ? 90 : 96,
+                child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8), child: Poster(url: item.image)),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
-                    const SizedBox(height: 6),
-                    Text(meta, style: const TextStyle(color: Palette.muted)),
-                    const SizedBox(height: 14),
-                    buttons,
+                    Text('CONTINUE',
+                        style: TextStyle(
+                            fontSize: wide ? 14 : 12,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1,
+                            color: Palette.accent)),
+                    const SizedBox(height: 4),
+                    Text(item.title,
+                        style: TextStyle(
+                            fontSize: wide ? 22 : 17, fontWeight: FontWeight.w800, height: 1.2)),
+                    if (_where(p) case final w?) ...[
+                      const SizedBox(height: 4),
+                      Text(w,
+                          style: TextStyle(fontSize: wide ? 17 : 13, color: Palette.muted)),
+                    ],
                   ],
                 ),
               ),
-            ],
+              const SizedBox(width: 8),
+              Icon(Icons.play_circle_fill, size: wide ? 44 : 36, color: Palette.text),
+            ]),
           ),
-        );
-      }
-      // Wide window / tablet: blurred backdrop, poster left, text right.
-      final h = (c.maxWidth * 0.42).clamp(360.0, 520.0);
-      return SizedBox(
-        height: h,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-              child: Opacity(opacity: 0.55, child: Poster(url: image)),
-            ),
-            const _BottomFade(),
-            Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Colors.black87, Colors.transparent],
-                  stops: [0.0, 0.8],
-                ),
-              ),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(40, kToolbarHeight + 16, 40, 28),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  AspectRatio(
-                    aspectRatio: 2 / 3,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: Poster(url: image),
-                    ),
-                  ),
-                  const SizedBox(width: 32),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        Text(title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w900)),
-                        const SizedBox(height: 8),
-                        Text(meta, style: const TextStyle(color: Palette.muted, fontSize: 15)),
-                        if (_api != null && _api!.description.isNotEmpty) ...[
-                          const SizedBox(height: 12),
-                          Text(_api!.description,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 15, height: 1.4)),
-                        ],
-                        const SizedBox(height: 20),
-                        buttons,
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    });
-  }
-}
-
-class _BottomFade extends StatelessWidget {
-  const _BottomFade();
-
-  @override
-  Widget build(BuildContext context) => const DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.transparent, Colors.transparent, Palette.bg],
-            stops: [0.0, 0.45, 1.0],
-          ),
-        ),
-      );
-}
-
-class _HeroSkeleton extends StatelessWidget {
-  const _HeroSkeleton();
-
-  @override
-  Widget build(BuildContext context) => const SizedBox(
-        height: 380,
-        child: Center(child: CircularProgressIndicator()),
-      );
-}
-
-/// Shown instead of the hero when the mirror needs a browser check / login.
-class _BlockedHero extends StatelessWidget {
-  final Object error;
-  final VoidCallback onRetry;
-  const _BlockedHero({required this.error, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, kToolbarHeight + 40, 16, 8),
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: Palette.surface,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: ErrorView(
-          error: error,
-          onRetry: onRetry,
-          verifyUrl: '${app.origin}/new/',
         ),
       ),
     );
+  }
+
+  static String? _where(WatchProgress? p) {
+    if (p == null) return null;
+    final at = _clock(p.positionMs);
+    if (p.season != null && p.episode != null) {
+      return 'Season ${p.season} · Episode ${p.episode}${at == null ? '' : ' · $at'}';
+    }
+    return at == null ? null : 'Stopped at $at';
+  }
+
+  static String? _clock(int ms) {
+    if (ms < 60000) return null;
+    final m = ms ~/ 60000;
+    return m >= 60 ? '${m ~/ 60} h ${m % 60} min' : '$m min';
   }
 }

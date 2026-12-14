@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Red fill + white ring while focused with the TV remote / keyboard. -->
+<!-- Dark fill + amber ring while focused with the TV remote / keyboard. -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#33FFFFFF">
     <item>
         <selector>
             <item android:state_focused="true">
                 <shape android:shape="rectangle">
                     <corners android:radius="24dp" />
-                    <solid android:color="#FFE50914" />
-                    <stroke android:width="3dp" android:color="#FFFFFFFF" />
+                    <solid android:color="#E614110F" />
+                    <stroke android:width="3dp" android:color="#FFF2A541" />
                 </shape>
             </item>
             <item>

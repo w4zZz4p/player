@@ -152,9 +152,9 @@
                 android:layout_weight="1"
                 android:max="1000"
                 android:progressBackgroundTint="#66FFFFFF"
-                android:progressTint="#FFE50914"
+                android:progressTint="#FFF2A541"
                 android:secondaryProgressTint="#99FFFFFF"
-                android:thumbTint="#FFE50914" />
+                android:thumbTint="#FFF2A541" />
 
             <TextView android:id="@+id/txt_dur" style="@style/PlayerTime" android:text="00:00" />
 
@@ -189,7 +189,7 @@
         android:layout_width="72dp"
         android:layout_height="72dp"
         android:layout_gravity="center"
-        android:indeterminateTint="#FFE50914" />
+        android:indeterminateTint="#FFF2A541" />
 
     <TextView
         android:id="@+id/error"

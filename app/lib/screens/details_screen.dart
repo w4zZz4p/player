@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -205,87 +203,41 @@ class _DetailsScreenState extends State<DetailsScreen> {
     final a = api!;
     return Scaffold(
       body: LayoutBuilder(builder: (context, c) {
-        final wide = c.maxWidth > 700;
-        return CustomScrollView(
-          slivers: [
-            SliverAppBar(
-              pinned: true,
-              stretch: true,
-              backgroundColor: Palette.bg,
-              expandedHeight: wide ? 300 : c.maxWidth * 1.1,
-              actions: [
-                IconButton(
-                  tooltip: 'Copy page link',
-                  icon: const Icon(Icons.link),
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: a.url));
-                    _snack('Link copied');
-                  },
-                ),
-                if (a.type.isSeries && seriesInfo != null)
-                  PopupMenuButton<String>(
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(
-                          value: 'm3u', child: Text('Copy season as M3U playlist')),
-                    ],
-                    onSelected: (_) => _exportSeason(
-                        season ?? (seriesInfo!.seasons.keys.toList()..sort()).first),
-                  ),
-              ],
-              flexibleSpace: FlexibleSpaceBar(
-                background: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (wide)
-                      ImageFiltered(
-                        imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                        child: Opacity(
-                            opacity: 0.5, child: Poster(url: a.thumbnailHQ ?? a.thumbnail)),
-                      )
-                    else
-                      Poster(url: a.thumbnailHQ ?? a.thumbnail, alignment: Alignment.topCenter),
-                    const DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [Colors.black54, Colors.transparent, Palette.bg],
-                          stops: [0.0, 0.35, 1.0],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: Center(
+        final wide = c.maxWidth >= kWideLayout;
+        final pad = wide ? 56.0 : 16.0;
+        return ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            wide ? _wideHero(a, c.maxWidth) : _phoneHero(a, c.maxWidth),
+            Padding(
+              padding: EdgeInsets.fromLTRB(pad, wide ? 8 : 0, pad, 40),
+              child: Align(
+                alignment: Alignment.topLeft,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1100),
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(16, wide ? 0 : 4, 16, 40),
-                    child: wide
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Transform.translate(
-                                offset: const Offset(0, -150),
-                                child: SizedBox(
-                                  width: 220,
-                                  child: AspectRatio(
-                                    aspectRatio: 2 / 3,
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(6),
-                                      child: Poster(url: a.thumbnailHQ ?? a.thumbnail),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 32),
-                              Expanded(child: _info(a)),
-                            ],
-                          )
-                        : _info(a),
+                  constraints: const BoxConstraints(maxWidth: 1400),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (!wide) ...[
+                        const SizedBox(height: 16),
+                        _actions(a, wide),
+                      ],
+                      if (a.translators.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 20),
+                          child: Text('No video available for this title.',
+                              style: TextStyle(color: Palette.muted)),
+                        ),
+                      if (a.type.isSeries && seriesFuture != null) _episodes(wide),
+                      if (!wide && a.description.isNotEmpty) ...[
+                        const SizedBox(height: 22),
+                        _description(a, wide),
+                      ],
+                      if (a.infoTable.isNotEmpty) ...[
+                        const SizedBox(height: 18),
+                        _infoTable(a, wide),
+                      ],
+                    ],
                   ),
                 ),
               ),
@@ -296,56 +248,173 @@ class _DetailsScreenState extends State<DetailsScreen> {
     );
   }
 
-  Widget _info(HdRezkaApi a) {
+  /// Phone: backdrop, poster overlapping it, the full title beside the poster.
+  Widget _phoneHero(HdRezkaApi a, double width) {
+    final image = a.thumbnailHQ ?? a.thumbnail;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(a.name, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
-        if (a.origName != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(a.origName!, style: const TextStyle(color: Palette.muted, fontSize: 15)),
-          ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 12,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (!a.rating.isEmpty)
-              Text('★ ${a.rating.value}',
-                  style: const TextStyle(color: Palette.green, fontWeight: FontWeight.bold)),
-            if (a.releaseYear != null)
-              Text('${a.releaseYear}', style: const TextStyle(color: Palette.muted)),
-            _tag(a.type.isSeries ? 'SERIES' : a.type.isMovie ? 'MOVIE' : a.type.name),
-            Text(a.category.label, style: const TextStyle(color: Palette.muted)),
-            if (!a.rating.isEmpty && a.rating.votes != null)
-              Text('${a.rating.votes} votes',
-                  style: const TextStyle(color: Palette.muted, fontSize: 12)),
-          ],
-        ),
-        const SizedBox(height: 16),
-        _playButton(a),
-        const SizedBox(height: 16),
-        if (a.description.isNotEmpty)
-          FocusRing(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(4),
-              onTap: () => setState(() => descExpanded = !descExpanded),
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: Text(
-                  a.description,
-                  maxLines: descExpanded ? null : 4,
-                  overflow: descExpanded ? null : TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 15, height: 1.45),
-                ),
+        SizedBox(
+          height: 230,
+          child: Stack(
+            clipBehavior: Clip.none,
+            fit: StackFit.expand,
+            children: [
+              Opacity(opacity: 0.6, child: Poster(url: image, alignment: const Alignment(0, -0.4), backdrop: true)),
+              const _Scrim(),
+              Positioned(
+                left: 8,
+                top: MediaQuery.paddingOf(context).top + 8,
+                right: 8,
+                child: Row(children: [
+                  _RoundButton(
+                      icon: Icons.arrow_back,
+                      tooltip: 'Back',
+                      onTap: () => Navigator.of(context).maybePop()),
+                  const Spacer(),
+                  ..._toolButtons(a),
+                ]),
               ),
+              Positioned(
+                left: 16,
+                bottom: -44,
+                width: 96,
+                height: 144,
+                child: _PosterBox(url: image),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(128, 12, 16, 0),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(a.name,
+                    style: const TextStyle(
+                        fontSize: 22, height: 1.2, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                _meta(a, 13),
+              ],
             ),
           ),
-        if (a.infoTable.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          for (final e in a.infoTable.take(descExpanded ? 50 : 4))
+        ),
+      ],
+    );
+  }
+
+  /// TV / tablet: one backdrop band with poster, title, description and actions.
+  Widget _wideHero(HdRezkaApi a, double width) {
+    final image = a.thumbnailHQ ?? a.thumbnail;
+    return Stack(
+      children: [
+        Positioned.fill(child: Opacity(opacity: 0.5, child: Poster(url: image, backdrop: true))),
+        const Positioned.fill(child: _Scrim(sideways: true)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(56, 36, 56, 28),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: 200, height: 300, child: _PosterBox(url: image)),
+              const SizedBox(width: 36),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      TextButton.icon(
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        icon: const Icon(Icons.arrow_back, color: Palette.muted),
+                        label: const Text('Back',
+                            style: TextStyle(color: Palette.muted, fontSize: 17)),
+                      ),
+                      const Spacer(),
+                      ..._toolButtons(a),
+                    ]),
+                    const SizedBox(height: 8),
+                    Text(a.name,
+                        style: const TextStyle(
+                            fontSize: 44, height: 1.1, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 10),
+                    _meta(a, 19),
+                    if (a.description.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 820),
+                        child: _description(a, true),
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+                    _actions(a, true),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _toolButtons(HdRezkaApi a) => [
+        _RoundButton(
+          icon: Icons.link,
+          tooltip: 'Copy page link',
+          onTap: () {
+            Clipboard.setData(ClipboardData(text: a.url));
+            _snack('Link copied');
+          },
+        ),
+        if (a.type.isSeries && seriesInfo != null) ...[
+          const SizedBox(width: 8),
+          _RoundButton(
+            icon: Icons.playlist_add,
+            tooltip: 'Copy season as M3U playlist',
+            onTap: () =>
+                _exportSeason(season ?? (seriesInfo!.seasons.keys.toList()..sort()).first),
+          ),
+        ],
+      ];
+
+  Widget _meta(HdRezkaApi a, double size) {
+    final parts = [
+      if (a.origName != null) a.origName!,
+      if (a.releaseYear != null) '${a.releaseYear}',
+      a.type.isSeries ? 'Series' : a.category.label,
+    ];
+    return Text.rich(
+      TextSpan(children: [
+        TextSpan(text: parts.join(' · ')),
+        if (!a.rating.isEmpty) ...[
+          const TextSpan(text: ' · '),
+          TextSpan(
+              text: '★ ${a.rating.value}',
+              style: const TextStyle(color: Palette.accent, fontWeight: FontWeight.w800)),
+        ],
+      ]),
+      style: TextStyle(fontSize: size, color: Palette.muted, height: 1.35),
+    );
+  }
+
+  Widget _description(HdRezkaApi a, bool wide) => FocusRing(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => setState(() => descExpanded = !descExpanded),
+          child: Text(
+            a.description,
+            maxLines: descExpanded ? null : (wide ? 3 : 4),
+            overflow: descExpanded ? null : TextOverflow.ellipsis,
+            style: TextStyle(fontSize: wide ? 18 : 14, height: 1.5, color: const Color(0xFFD5CCC2)),
+          ),
+        ),
+      );
+
+  Widget _infoTable(HdRezkaApi a, bool wide) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final e in a.infoTable)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text.rich(
@@ -353,70 +422,74 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   TextSpan(text: '${e.key}: ', style: const TextStyle(color: Palette.muted)),
                   TextSpan(text: e.value),
                 ]),
-                maxLines: descExpanded ? null : 2,
-                overflow: descExpanded ? null : TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13),
+                style: TextStyle(fontSize: wide ? 16 : 13, height: 1.4),
               ),
             ),
         ],
-        if (a.translators.isNotEmpty) ...[
-          const SizedBox(height: 18),
-          _SelectorButton(
-            label: 'Translation',
-            value: a.translators[translatorId]?.name ?? '—',
-            onTap: a.translators.length > 1 ? _pickTranslator : null,
-          ),
-        ] else
-          const Padding(
-            padding: EdgeInsets.only(top: 20),
-            child: Text('No video available for this title.',
-                style: TextStyle(color: Palette.muted)),
-          ),
-        if (a.type.isSeries && seriesFuture != null) _episodes(),
-      ],
-    );
-  }
-
-  Widget _tag(String text) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-        decoration: BoxDecoration(
-          border: Border.all(color: Palette.muted),
-          borderRadius: BorderRadius.circular(3),
-        ),
-        child: Text(text, style: const TextStyle(fontSize: 11, color: Palette.muted)),
       );
 
-  Widget _playButton(HdRezkaApi a) {
-    final p = app.progressFor(a.url);
-    String label = 'Play';
-    VoidCallback? onTap;
-    if (a.translators.isEmpty) {
-      onTap = null;
-    } else if (a.type.isMovie) {
-      label = (p != null && p.positionMs > 60000) ? 'Resume' : 'Play';
-      onTap = () => _play();
-    } else if (a.type.isSeries) {
-      final list = _playlist;
-      if (list.isEmpty) {
-        onTap = null;
-      } else if (p?.episode != null &&
-          p?.translatorId == translatorId &&
-          list.contains((p!.season!, p.episode!))) {
-        label = 'Resume  S${p.season} E${p.episode}';
-        onTap = () => _play(s: p.season, e: p.episode);
-      } else {
-        label = 'Play  S${list.first.$1} E${list.first.$2}';
-        onTap = () => _play(s: list.first.$1, e: list.first.$2);
-      }
-    }
-    return SizedBox(
-      width: double.infinity,
-      child: WhiteButton(
-          icon: Icons.play_arrow, label: label, onPressed: onTap, autofocus: true),
+  /// Resume / Play (the one amber button) and the translation pill.
+  Widget _actions(HdRezkaApi a, bool wide) {
+    final (label, onTap) = _playAction(a);
+    final translation = a.translators.isEmpty
+        ? null
+        : OutlinedButton(
+            onPressed: a.translators.length > 1 ? _pickTranslator : null,
+            style: OutlinedButton.styleFrom(
+              minimumSize: Size(48, wide ? 60 : 52),
+              textStyle: TextStyle(fontFamily: kFont, fontSize: wide ? 19 : 14, fontWeight: FontWeight.w700),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: wide ? 320 : 150),
+                child: Text(a.translators[translatorId]?.name ?? 'Translation',
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+              if (a.translators.length > 1) ...[
+                const SizedBox(width: 4),
+                const Icon(Icons.expand_more, size: 20),
+              ],
+            ]),
+          );
+    final play = FilledButton.icon(
+      autofocus: true,
+      onPressed: onTap,
+      style: FilledButton.styleFrom(minimumSize: Size(48, wide ? 60 : 52)),
+      icon: Icon(Icons.play_arrow, size: wide ? 28 : 24),
+      label: Text(label, style: TextStyle(fontSize: wide ? 20 : 16)),
     );
+    if (wide) {
+      return Wrap(spacing: 14, runSpacing: 12, children: [play, if (translation != null) translation]);
+    }
+    return Row(children: [
+      Expanded(child: play),
+      if (translation != null) ...[const SizedBox(width: 8), translation],
+    ]);
   }
 
-  Widget _episodes() {
+  (String, VoidCallback?) _playAction(HdRezkaApi a) {
+    final p = app.progressFor(a.url);
+    if (a.translators.isEmpty) return ('Play', null);
+    if (a.type.isMovie) {
+      return ((p != null && p.positionMs > 60000) ? 'Resume' : 'Play', () => _play());
+    }
+    final list = _playlist;
+    if (list.isEmpty) return ('Play', null);
+    if (_current case final cur?) {
+      return ('Resume S${cur.$1} E${cur.$2}', () => _play(s: cur.$1, e: cur.$2));
+    }
+    return ('Play S${list.first.$1} E${list.first.$2}', () => _play(s: list.first.$1, e: list.first.$2));
+  }
+
+  /// The episode the user is on (same translation), if any.
+  (int, int)? get _current {
+    final p = app.progressFor(api!.url);
+    if (p?.episode == null || p?.translatorId != translatorId) return null;
+    final cur = (p!.season!, p.episode!);
+    return _playlist.contains(cur) ? cur : null;
+  }
+
+  Widget _episodes(bool wide) {
     return FutureBuilder<SeriesTranslatorInfo?>(
       future: seriesFuture,
       builder: (context, snap) {
@@ -441,47 +514,53 @@ class _DetailsScreenState extends State<DetailsScreen> {
           );
         }
         final seasons = info.seasons.keys.toList()..sort();
-        final current =
+        final shown =
             (season != null && info.seasons.containsKey(season)) ? season! : seasons.first;
-        final eps = (info.episodes[current] ?? {}).keys.toList()..sort();
-        final prog = app.progressFor(api!.url);
+        final eps = (info.episodes[shown] ?? {}).keys.toList()..sort();
+        final cur = _current;
+        final curIndex = cur == null ? -1 : _playlist.indexOf(cur);
+        final tile = wide ? 84.0 : 56.0;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SizedBox(height: 24),
-            const Text('Episodes', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            if (seasons.length > 1) ...[
-              const SizedBox(height: 10),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                clipBehavior: Clip.none,
-                child: Row(children: [
-                  for (final s in seasons)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: _Chip(
-                        label: info.seasons[s]!,
-                        selected: s == current,
-                        onTap: () => setState(() => season = s),
-                      ),
-                    ),
-                ]),
-              ),
-            ],
-            const SizedBox(height: 12),
+            SizedBox(height: wide ? 24 : 26),
             Wrap(
               spacing: 8,
               runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text('Episodes',
+                      style: TextStyle(fontSize: wide ? 26 : 18, fontWeight: FontWeight.w800)),
+                ),
+                if (seasons.length > 1)
+                  for (final s in seasons)
+                    PillChip(
+                      label: wide ? info.seasons[s]! : 'S$s',
+                      large: wide,
+                      selected: s == shown,
+                      onTap: () => setState(() => season = s),
+                    ),
+              ],
+            ),
+            SizedBox(height: wide ? 18 : 14),
+            Wrap(
+              spacing: wide ? 14 : 8,
+              runSpacing: wide ? 14 : 8,
               children: [
                 for (final e in eps)
-                  _EpisodeChip(
+                  _EpisodeTile(
                     number: e,
-                    title: info.episodes[current]![e]!,
-                    watched: prog?.season == current &&
-                        prog?.episode == e &&
-                        prog?.translatorId == translatorId,
-                    onTap: () => _play(s: current, e: e),
+                    title: info.episodes[shown]![e]!,
+                    size: tile,
+                    state: (shown, e) == cur
+                        ? _Ep.current
+                        : curIndex >= 0 && _playlist.indexOf((shown, e)) < curIndex
+                            ? _Ep.watched
+                            : _Ep.unwatched,
+                    onTap: () => _play(s: shown, e: e),
                   ),
               ],
             ),
@@ -492,106 +571,116 @@ class _DetailsScreenState extends State<DetailsScreen> {
   }
 }
 
-/// Season tab: white when selected.
-class _Chip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  const _Chip({required this.label, required this.selected, required this.onTap});
+class _Scrim extends StatelessWidget {
+  final bool sideways;
+  const _Scrim({this.sideways = false});
 
   @override
-  Widget build(BuildContext context) {
-    return FocusRing(
-      child: Material(
-        color: selected ? Colors.white : Palette.surfaceHigh,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-            child: Text(label,
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: selected ? Colors.black : Colors.white)),
-          ),
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: sideways
+              ? const LinearGradient(
+                  colors: [Palette.bg, Color(0xD914110F), Color(0x6614110F)],
+                  stops: [0.0, 0.5, 1.0],
+                )
+              : const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x8014110F), Color(0x0014110F), Palette.bg],
+                  stops: [0.0, 0.4, 1.0],
+                ),
         ),
-      ),
-    );
-  }
+      );
 }
 
-/// Compact episode tile: the number; red for the episode last watched.
-class _EpisodeChip extends StatelessWidget {
+class _PosterBox extends StatelessWidget {
+  final String? url;
+  const _PosterBox({this.url});
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 24, offset: Offset(0, 8))],
+        ),
+        child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Poster(url: url)),
+      );
+}
+
+class _RoundButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  const _RoundButton({required this.icon, required this.tooltip, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: tooltip,
+        onPressed: onTap,
+        style: IconButton.styleFrom(
+          backgroundColor: const Color(0xB314110F),
+          fixedSize: const Size(44, 44),
+        ).copyWith(side: focusSide(color: Palette.accent)),
+        icon: Icon(icon, color: Palette.text),
+      );
+}
+
+enum _Ep { watched, current, unwatched }
+
+/// Numbered episode tile: dim when watched, amber for the current one.
+class _EpisodeTile extends StatelessWidget {
   final int number;
   final String title;
-  final bool watched;
+  final double size;
+  final _Ep state;
   final VoidCallback onTap;
-  const _EpisodeChip({
+  const _EpisodeTile({
     required this.number,
     required this.title,
-    required this.watched,
+    required this.size,
+    required this.state,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final (bg, fg) = switch (state) {
+      _Ep.current => (Palette.accent, Palette.onAccent),
+      _Ep.watched => (Palette.watched, Palette.dim),
+      _Ep.unwatched => (Palette.surfaceHigh, Palette.text),
+    };
     return Tooltip(
       message: title,
       child: FocusRing(
+        radius: 12,
         child: Material(
-          color: watched ? Palette.red : Palette.surfaceHigh,
-          borderRadius: BorderRadius.circular(4),
+          color: bg,
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
-            borderRadius: BorderRadius.circular(4),
             onTap: onTap,
             child: SizedBox(
-              width: 52,
-              height: 40,
-              child: Center(
-                child: Text('$number',
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-              ),
+              width: size,
+              height: size * 0.9,
+              child: Stack(children: [
+                Center(
+                  child: Text('$number',
+                      style: TextStyle(
+                          fontSize: size * 0.32, fontWeight: FontWeight.w800, color: fg)),
+                ),
+                if (state != _Ep.unwatched)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 3,
+                    child: ColoredBox(
+                        color: state == _Ep.current ? Palette.onAccent : Palette.watchedBar),
+                  ),
+              ]),
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _SelectorButton extends StatelessWidget {
-  final String label;
-  final String value;
-  final VoidCallback? onTap;
-  const _SelectorButton({required this.label, required this.value, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return FocusRing(
-      child: Material(
-      color: Palette.surface,
-      borderRadius: BorderRadius.circular(4),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(4),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(children: [
-            const Icon(Icons.record_voice_over_outlined, size: 20, color: Palette.muted),
-            const SizedBox(width: 10),
-            Text('$label: ', style: const TextStyle(color: Palette.muted)),
-            Expanded(
-              child: Text(value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-            ),
-            if (onTap != null) const Icon(Icons.arrow_drop_down),
-          ]),
-        ),
-      ),
       ),
     );
   }
@@ -631,7 +720,7 @@ class _OptionSheet<T> extends StatelessWidget {
                             fontWeight: v == selected ? FontWeight.bold : FontWeight.normal,
                           )),
                       trailing:
-                          v == selected ? const Icon(Icons.check, color: Palette.red) : null,
+                          v == selected ? const Icon(Icons.check, color: Palette.accent) : null,
                       onTap: () => Navigator.of(context).pop(v),
                     ),
                     ),

@@ -197,7 +197,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         trailing: s.rating != null
                             ? Text('★ ${s.rating!.toStringAsFixed(1)}',
                                 style: const TextStyle(
-                                    color: Palette.green, fontWeight: FontWeight.bold))
+                                    color: Palette.accent, fontWeight: FontWeight.bold))
                             : null,
                         onTap: () => openDetails(context, s),
                       ),

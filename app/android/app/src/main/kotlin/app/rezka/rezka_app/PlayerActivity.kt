@@ -311,7 +311,7 @@ class PlayerActivity : Activity() {
 
         // Seek bar focused with the remote: white, thicker thumb.
         seek.setOnFocusChangeListener { _, focused ->
-            seek.thumbTintList = ColorStateList.valueOf(if (focused) Color.WHITE else 0xFFE50914.toInt())
+            seek.thumbTintList = ColorStateList.valueOf(if (focused) Color.WHITE else 0xFFF2A541.toInt())
             seek.scaleY = if (focused) 1.5f else 1f
         }
 

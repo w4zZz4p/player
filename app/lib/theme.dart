@@ -1,35 +1,50 @@
 import 'package:flutter/material.dart';
 
-/// Netflix-like palette.
+import 'widgets/tv_focus.dart';
+
+/// "Poster shelf" palette: warm dark ground, one amber accent.
 class Palette {
-  static const red = Color(0xFFE50914);
-  static const bg = Color(0xFF141414);
-  static const surface = Color(0xFF1F1F1F);
-  static const surfaceHigh = Color(0xFF2B2B2B);
-  static const text = Colors.white;
-  static const muted = Color(0xFFB3B3B3);
-  static const green = Color(0xFF46D369);
+  static const bg = Color(0xFF14110F);
+  static const surface = Color(0xFF201C19);
+  static const surfaceHigh = Color(0xFF2E2823);
+  static const line = Color(0xFF3A332D);
+  static const text = Color(0xFFF6F1EA);
+  static const muted = Color(0xFFB5ACA2);
+  static const dim = Color(0xFF8F867D);
+  static const accent = Color(0xFFF2A541);
+  static const onAccent = Color(0xFF1B1208);
+
+  /// Episode tiles already watched.
+  static const watched = Color(0xFF1A1613);
+  static const watchedBar = Color(0xFF6B635B);
 }
 
-/// Thick ring around a button while it has keyboard / remote focus.
-WidgetStateProperty<BorderSide?> focusSide({Color color = Colors.white, BorderSide? idle}) =>
-    WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.focused) ? BorderSide(color: color, width: 3) : idle);
+const kFont = 'Manrope';
+
+/// Thick ring around a control while it has keyboard / remote focus (not
+/// after a touch: a screen's autofocused button shows no ring on a phone).
+WidgetStateProperty<BorderSide?> focusSide({Color color = Palette.text, BorderSide? idle}) =>
+    WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.focused) && keyNavigation.value
+        ? BorderSide(color: color, width: 3)
+        : idle);
+
+const _pill = StadiumBorder();
 
 ThemeData buildTheme() {
-  final scheme = const ColorScheme.dark(
-    primary: Palette.red,
-    onPrimary: Colors.white,
-    secondary: Palette.red,
-    onSecondary: Colors.white,
+  const scheme = ColorScheme.dark(
+    primary: Palette.accent,
+    onPrimary: Palette.onAccent,
+    secondary: Palette.accent,
+    onSecondary: Palette.onAccent,
     surface: Palette.bg,
     onSurface: Palette.text,
     surfaceContainerHighest: Palette.surfaceHigh,
     secondaryContainer: Palette.surfaceHigh,
-    onSecondaryContainer: Colors.white,
+    onSecondaryContainer: Palette.text,
+    outline: Palette.line,
   );
-  return ThemeData(
-    useMaterial3: true,
+  final base = ThemeData(useMaterial3: true, brightness: Brightness.dark, fontFamily: kFont);
+  return base.copyWith(
     colorScheme: scheme,
     scaffoldBackgroundColor: Palette.bg,
     canvasColor: Palette.bg,
@@ -37,44 +52,41 @@ ThemeData buildTheme() {
     focusColor: Colors.white24,
     appBarTheme: const AppBarTheme(
       backgroundColor: Palette.bg,
-      foregroundColor: Colors.white,
+      foregroundColor: Palette.text,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
+      titleTextStyle:
+          TextStyle(fontFamily: kFont, fontSize: 20, fontWeight: FontWeight.w800, color: Palette.text),
     ),
-    textTheme: Typography.whiteMountainView.apply(
-      bodyColor: Palette.text,
-      displayColor: Palette.text,
-    ),
-    chipTheme: ChipThemeData(
-      backgroundColor: Palette.surface,
-      selectedColor: Colors.white,
-      labelStyle: const TextStyle(color: Colors.white),
-      secondaryLabelStyle: const TextStyle(color: Colors.black),
-      side: BorderSide.none,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-      showCheckmark: false,
-    ),
+    textTheme: base.textTheme.apply(bodyColor: Palette.text, displayColor: Palette.text),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: Palette.red,
-        foregroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-        textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+        backgroundColor: Palette.accent,
+        foregroundColor: Palette.onAccent,
+        disabledBackgroundColor: Palette.surfaceHigh,
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        shape: _pill,
+        textStyle: const TextStyle(fontFamily: kFont, fontWeight: FontWeight.w800, fontSize: 15),
       ).copyWith(side: focusSide()),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+        foregroundColor: Palette.text,
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        shape: _pill,
+        textStyle: const TextStyle(fontFamily: kFont, fontWeight: FontWeight.w700, fontSize: 14),
       ).copyWith(
-        side: focusSide(idle: const BorderSide(color: Palette.muted)),
+        side: focusSide(idle: const BorderSide(color: Palette.line)),
         backgroundColor: WidgetStateProperty.resolveWith(
             (s) => s.contains(WidgetState.focused) ? Colors.white12 : null),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: ButtonStyle(
+        foregroundColor: const WidgetStatePropertyAll(Palette.text),
         side: focusSide(),
         backgroundColor: WidgetStateProperty.resolveWith(
             (s) => s.contains(WidgetState.focused) ? Colors.white12 : null),
@@ -94,60 +106,39 @@ ThemeData buildTheme() {
     dialogTheme: const DialogThemeData(backgroundColor: Palette.surface),
     snackBarTheme: const SnackBarThemeData(
       backgroundColor: Palette.surfaceHigh,
-      contentTextStyle: TextStyle(color: Colors.white),
+      contentTextStyle: TextStyle(fontFamily: kFont, color: Palette.text),
     ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(color: Palette.red),
-    inputDecorationTheme: const InputDecorationTheme(
+    progressIndicatorTheme: const ProgressIndicatorThemeData(color: Palette.accent),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? Palette.onAccent : Palette.muted),
+      trackColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? Palette.accent : Palette.surfaceHigh),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: Palette.surface,
-      border: OutlineInputBorder(borderSide: BorderSide.none),
+      border: OutlineInputBorder(
+          borderSide: BorderSide.none, borderRadius: BorderRadius.circular(12)),
     ),
     dividerColor: Palette.surfaceHigh,
   );
 }
 
-/// Netflix-style "white" primary action button (Play).
-class WhiteButton extends StatelessWidget {
+/// The one primary action of a screen (Play / Resume): amber pill.
+class PrimaryButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
   final bool autofocus;
-  const WhiteButton(
+  const PrimaryButton(
       {super.key, required this.icon, required this.label, this.onPressed, this.autofocus = false});
 
   @override
   Widget build(BuildContext context) => FilledButton.icon(
-        style: FilledButton.styleFrom(
-          backgroundColor: Colors.white,
-          foregroundColor: Colors.black,
-          disabledBackgroundColor: Colors.white24,
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-        ).copyWith(side: focusSide(color: Palette.red)),
-        icon: Icon(icon, size: 26),
-        label: Text(label),
-        onPressed: onPressed,
-        autofocus: autofocus,
-      );
-}
-
-/// Netflix-style grey secondary button (More info).
-class GreyButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback? onPressed;
-  final bool autofocus;
-  const GreyButton(
-      {super.key, required this.icon, required this.label, this.onPressed, this.autofocus = false});
-
-  @override
-  Widget build(BuildContext context) => FilledButton.icon(
-        style: FilledButton.styleFrom(
-          backgroundColor: const Color(0x996D6D6E),
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-        ).copyWith(side: focusSide()),
+        style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
         icon: Icon(icon, size: 24),
-        label: Text(label),
+        label: Text(label, style: const TextStyle(fontSize: 16)),
         onPressed: onPressed,
         autofocus: autofocus,
       );
