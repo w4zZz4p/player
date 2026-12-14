@@ -1,9 +1,6 @@
 package app.rezka.rezka_app
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.net.Uri
@@ -311,27 +308,6 @@ class PlayerActivity : Activity() {
             }
         }
 
-        findViewById<View>(R.id.btn_external).setOnClickListener { v ->
-            menu(v, listOf("Open in external player", "Copy video link"), -1) { i ->
-                val url = src.urls.getOrNull(src.selected) ?: return@menu
-                if (i == 0) {
-                    player.pause()
-                    try {
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(Uri.parse(url), "video/*")
-                            putExtra("title", src.title)
-                        }
-                        startActivity(Intent.createChooser(intent, "Open with"))
-                    } catch (e: Exception) {
-                        toast("No video player app found")
-                    }
-                } else {
-                    val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("video", url))
-                    toast("Video link copied")
-                }
-            }
-        }
 
         // Seek bar focused with the remote: white, thicker thumb.
         seek.setOnFocusChangeListener { _, focused ->

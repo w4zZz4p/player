@@ -87,4 +87,22 @@ void main() {
         'dle_user_id=123; expires=Wed, 21 Oct 2026 07:28:00 GMT; path=/, dle_password=abc; path=/');
     expect(m, {'dle_user_id': '123', 'dle_password': 'abc'});
   });
+
+  test('quick search items carry year and original name', () {
+    final doc = html_parser.parse('''
+<div class="b-search__section"><ul class="b-search__section_list">
+  <li><a href="https://hdrezka.ag/films/drama/81234-den-otca-2026.html"><span class="enty">День отца</span> (Isänpäivä, 2026)<span class="rating">6.5</span></a></li>
+  <li><a href="https://hdrezka.ag/series/comedy/1-1984-show-2019.html"><span class="enty">Шоу</span> (1984 Show, 2019 - 2021)</a></li>
+  <li><a href="https://hdrezka.ag/films/x.html"><span class="enty">Без года</span></a></li>
+</ul></div>''');
+    final items = HdRezkaSession.parseFastSearch(doc);
+    expect(items, hasLength(3));
+    expect(items[0].title, 'День отца');
+    expect(items[0].year, '2026');
+    expect(items[0].info, 'Isänpäivä, 2026');
+    expect(items[0].rating, 6.5);
+    expect(items[1].year, '2021');
+    expect(items[2].year, isNull);
+    expect(items[2].info, isNull);
+  });
 }

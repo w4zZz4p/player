@@ -158,6 +158,7 @@ class SearchItem {
   final String? image;
   final RezkaCategory? category;
   final String? info;
+  final String? _year;
   const SearchItem({
     required this.title,
     required this.url,
@@ -165,7 +166,23 @@ class SearchItem {
     this.image,
     this.category,
     this.info,
-  });
+    String? year,
+  }) : _year = year;
+
+  /// Release year: given by quick search, else the first year in [info]
+  /// (listings show "2026, Финляндия, Драма").
+  String? get year =>
+      _year ?? RegExp(r'\b(19|20)\d{2}\b').firstMatch(info ?? '')?.group(0);
+
+  SearchItem copyWith({String? image, String? info}) => SearchItem(
+        title: title,
+        url: url,
+        rating: rating,
+        image: image ?? this.image,
+        category: category,
+        info: info ?? this.info,
+        year: _year,
+      );
 
   Map<String, dynamic> toJson() => {
         'title': title,

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api/api.dart';
 import '../main.dart';
+import '../native.dart';
 import '../native_player.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -177,6 +179,11 @@ class _QualitySheetState extends State<QualitySheet> {
                           ),
                           ),
                         ),
+                      _ExternalActions(
+                        url: stream.videos[recommended]?.first,
+                        quality: recommended,
+                        title: [api.name, if (subtitle.isNotEmpty) subtitle].join(' · '),
+                      ),
                       if (!stream.subtitles.isEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
@@ -193,6 +200,51 @@ class _QualitySheetState extends State<QualitySheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Hand the stream to another app instead of the built-in player.
+class _ExternalActions extends StatelessWidget {
+  final String? url;
+  final String quality;
+  final String title;
+  const _ExternalActions({required this.url, required this.quality, required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    final link = url;
+    if (link == null) return const SizedBox.shrink();
+    final messenger = ScaffoldMessenger.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 8),
+      child: Wrap(spacing: 8, runSpacing: 8, children: [
+        FocusRing(
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.open_in_new, size: 18),
+            label: Text('External player · $quality'),
+            onPressed: () async {
+              Navigator.of(context).pop();
+              try {
+                await Native.openVideo(link, title: title);
+              } catch (_) {
+                messenger.showSnackBar(const SnackBar(content: Text('No video player app found')));
+              }
+            },
+          ),
+        ),
+        FocusRing(
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.link, size: 18),
+            label: const Text('Copy link'),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: link));
+              Navigator.of(context).pop();
+              messenger.showSnackBar(const SnackBar(content: Text('Video link copied')));
+            },
+          ),
+        ),
+      ]),
     );
   }
 }

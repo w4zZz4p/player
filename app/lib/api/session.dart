@@ -66,7 +66,11 @@ class HdRezkaSession {
   /// `fast_search`: quick suggestions (title, url, rating).
   Future<List<SearchItem>> fastSearch(String query) async {
     final r = await client.post('$origin/engine/ajax/search.php', {'q': query});
-    final doc = html_parser.parse(RezkaClient.decodeBody(r));
+    return parseFastSearch(html_parser.parse(RezkaClient.decodeBody(r)));
+  }
+
+  /// Items of the `search.php` ajax answer.
+  static List<SearchItem> parseFastSearch(Document doc) {
     final out = <SearchItem>[];
     for (final item in doc.querySelectorAll('.b-search__section_list li')) {
       final a = item.querySelector('a');
@@ -74,14 +78,38 @@ class HdRezkaSession {
       if (href == null) continue;
       final title = item.querySelector('span.enty')?.text.trim() ?? a!.text.trim();
       final ratingText = item.querySelector('span.rating')?.text.trim();
+      // The rest of the link reads "(Original name, 2026)" or "(2026)".
+      var rest = a!.text;
+      for (final part in [title, ratingText ?? '']) {
+        if (part.isNotEmpty) rest = rest.replaceFirst(part, '');
+      }
+      rest = rest.trim().replaceAll(RegExp(r'^\(|\)$'), '').trim();
+      final years = RegExp(r'\b(19|20)\d{2}\b').allMatches(rest);
       out.add(SearchItem(
         title: title,
         url: href,
         rating: ratingText == null ? null : double.tryParse(ratingText),
+        info: rest.isEmpty ? null : rest,
+        year: years.isEmpty ? null : years.last.group(0),
       ));
     }
     return out;
   }
+
+  final _thumbs = <String, Future<String?>>{};
+
+  /// Poster of a title, read from its page (cached). Null when unavailable.
+  Future<String?> thumbnailFor(String url) => _thumbs.putIfAbsent(url, () async {
+        try {
+          final r = await client.get(url);
+          return client
+              .parsePage(RezkaClient.decodeBody(r))
+              .querySelector('.b-sidecover img')
+              ?.attributes['src'];
+        } catch (_) {
+          return null;
+        }
+      });
 
   /// `advanced_search` page (1-based). Returns an empty list past the end.
   Future<List<SearchItem>> searchPage(String query, int page) async {

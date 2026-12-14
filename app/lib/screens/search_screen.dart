@@ -25,6 +25,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Object? _error;
   String? _submitted;
   int _req = 0;
+  bool _lazyThumbs = false;
 
   @override
   void dispose() {
@@ -51,11 +52,37 @@ class _SearchScreenState extends State<SearchScreen> {
     });
     try {
       final r = await app.session.fastSearch(q);
-      if (id == _req) _suggestions = r;
+      if (id == _req) {
+        _suggestions = r;
+        _lazyThumbs = false;
+        _addPosters(q, id);
+      }
     } catch (e) {
       if (id == _req) _error = e;
     }
     if (mounted && id == _req) setState(() => _loading = false);
+  }
+
+  /// Quick search has no pictures: take them (and years) from the full search
+  /// page. If that page is blocked, each row loads its title's poster instead.
+  Future<void> _addPosters(String q, int id) async {
+    try {
+      final full = await app.session.searchPage(q, 1);
+      if (!mounted || id != _req) return;
+      final byPath = {for (final f in full) Uri.parse(f.url).path: f};
+      setState(() {
+        _suggestions = [
+          for (final s in _suggestions)
+            switch (byPath[Uri.parse(s.url).path]) {
+              final f? => s.copyWith(image: f.image, info: s.year == null ? f.info : null),
+              null => s,
+            },
+        ];
+        _lazyThumbs = _suggestions.any((s) => s.image == null);
+      });
+    } catch (_) {
+      if (mounted && id == _req) setState(() => _lazyThumbs = true);
+    }
   }
 
   /// Advanced search; if the HTML search page is blocked, keep the ajax
@@ -77,6 +104,12 @@ class _SearchScreenState extends State<SearchScreen> {
       }
       rethrow;
     }
+  }
+
+  /// "films" / "series" … from the url path.
+  static String _kind(String url) {
+    final segs = Uri.parse(url).pathSegments;
+    return segs.isEmpty ? '' : segs.first;
   }
 
   @override
@@ -138,19 +171,36 @@ class _SearchScreenState extends State<SearchScreen> {
                   separatorBuilder: (_, __) => const Divider(height: 1, color: Palette.surface),
                   itemBuilder: (context, i) {
                     final s = _suggestions[i];
+                    final sub = [
+                      if (s.year != null) s.year!,
+                      _kind(s.url),
+                    ].join(' · ');
                     return FocusRing(
                       child: ListTile(
-                      leading: const Icon(Icons.play_circle_outline, color: Palette.muted),
-                      title: Text(s.title),
-                      subtitle: Text(Uri.parse(s.url).path.split('/').skip(1).first),
-                      subtitleTextStyle: const TextStyle(color: Palette.muted, fontSize: 12),
-                      trailing: s.rating != null
-                          ? Text('★ ${s.rating!.toStringAsFixed(1)}',
-                              style: const TextStyle(
-                                  color: Palette.green, fontWeight: FontWeight.bold))
-                          : null,
-                      onTap: () => openDetails(context, s),
-                    ),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                        leading: SizedBox(
+                          width: 40,
+                          height: 58,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(3),
+                            child: s.image != null || !_lazyThumbs
+                                ? Poster(url: s.image)
+                                : FutureBuilder<String?>(
+                                    future: app.session.thumbnailFor(s.url),
+                                    builder: (_, snap) => Poster(url: snap.data),
+                                  ),
+                          ),
+                        ),
+                        title: Text(s.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(sub),
+                        subtitleTextStyle: const TextStyle(color: Palette.muted, fontSize: 12),
+                        trailing: s.rating != null
+                            ? Text('★ ${s.rating!.toStringAsFixed(1)}',
+                                style: const TextStyle(
+                                    color: Palette.green, fontWeight: FontWeight.bold))
+                            : null,
+                        onTap: () => openDetails(context, s),
+                      ),
                     );
                   },
                 ),

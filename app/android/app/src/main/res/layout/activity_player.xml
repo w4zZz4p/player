@@ -77,12 +77,6 @@
                 <TextView android:id="@+id/txt_subs" style="@style/PlayerPillText" android:text="Off" />
             </LinearLayout>
 
-            <ImageButton
-                android:id="@+id/btn_external"
-                style="@style/PlayerRound"
-                android:layout_marginStart="12dp"
-                android:contentDescription="Open elsewhere"
-                android:src="@drawable/ic_open" />
         </LinearLayout>
 
         <!-- center -->

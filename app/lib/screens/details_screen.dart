@@ -129,20 +129,6 @@ class _DetailsScreenState extends State<DetailsScreen> {
     }
   }
 
-  Future<void> _pickSeason(SeriesTranslatorInfo info) async {
-    final seasons = info.seasons.keys.toList()..sort();
-    final s = await showModalBottomSheet<int>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => _OptionSheet<int>(
-        title: 'Season',
-        selected: season ?? seasons.first,
-        options: [for (final s in seasons) (s, info.seasons[s]!)],
-      ),
-    );
-    if (s != null) setState(() => season = s);
-  }
-
   Future<void> _exportSeason(int s) async {
     final progress = ValueNotifier<(int, int)>((0, 0));
     final buf = StringBuffer('#EXTM3U\n');
@@ -491,42 +477,42 @@ class _DetailsScreenState extends State<DetailsScreen> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SizedBox(height: 28),
-            Row(
-              children: [
-                const Text('Episodes',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                const Spacer(),
-                FocusRing(
-                  child: Material(
-                  color: Palette.surfaceHigh,
-                  borderRadius: BorderRadius.circular(4),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(4),
-                    onTap: seasons.length > 1 ? () => _pickSeason(info) : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Text(info.seasons[current]!,
-                            style: const TextStyle(fontWeight: FontWeight.bold)),
-                        if (seasons.length > 1) const Icon(Icons.arrow_drop_down),
-                      ]),
+            const SizedBox(height: 24),
+            const Text('Episodes', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            if (seasons.length > 1) ...[
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                child: Row(children: [
+                  for (final s in seasons)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _Chip(
+                        label: info.seasons[s]!,
+                        selected: s == current,
+                        onTap: () => setState(() => season = s),
+                      ),
                     ),
+                ]),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final e in eps)
+                  _EpisodeChip(
+                    number: e,
+                    title: info.episodes[current]![e]!,
+                    watched: prog?.season == current &&
+                        prog?.episode == e &&
+                        prog?.translatorId == translatorId,
+                    onTap: () => _play(s: current, e: e),
                   ),
-                ),
-                ),
               ],
             ),
-            const SizedBox(height: 8),
-            for (final e in eps)
-              _EpisodeTile(
-                number: e,
-                title: info.episodes[current]![e]!,
-                watched: prog?.season == current &&
-                    prog?.episode == e &&
-                    prog?.translatorId == translatorId,
-                onTap: () => _play(s: current, e: e),
-              ),
           ],
         );
       },
@@ -534,12 +520,43 @@ class _DetailsScreenState extends State<DetailsScreen> {
   }
 }
 
-class _EpisodeTile extends StatelessWidget {
+/// Season tab: white when selected.
+class _Chip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _Chip({required this.label, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return FocusRing(
+      child: Material(
+        color: selected ? Colors.white : Palette.surfaceHigh,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            child: Text(label,
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? Colors.black : Colors.white)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact episode tile: the number; red for the episode last watched.
+class _EpisodeChip extends StatelessWidget {
   final int number;
   final String title;
   final bool watched;
   final VoidCallback onTap;
-  const _EpisodeTile({
+  const _EpisodeChip({
     required this.number,
     required this.title,
     required this.watched,
@@ -548,45 +565,25 @@ class _EpisodeTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FocusRing(
-      child: InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: Palette.surfaceHigh)),
-        ),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 44,
-              child: Text('$number',
-                  style: const TextStyle(
-                      fontSize: 22, color: Palette.muted, fontWeight: FontWeight.w300)),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                  if (watched) ...[
-                    const SizedBox(height: 6),
-                    Container(height: 3, width: 80, color: Palette.red),
-                  ],
-                ],
+    return Tooltip(
+      message: title,
+      child: FocusRing(
+        child: Material(
+          color: watched ? Palette.red : Palette.surfaceHigh,
+          borderRadius: BorderRadius.circular(4),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(4),
+            onTap: onTap,
+            child: SizedBox(
+              width: 52,
+              height: 40,
+              child: Center(
+                child: Text('$number',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
               ),
             ),
-            Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white70),
-              ),
-              padding: const EdgeInsets.all(4),
-              child: const Icon(Icons.play_arrow, size: 20),
-            ),
-          ],
+          ),
         ),
-      ),
       ),
     );
   }
