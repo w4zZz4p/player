@@ -15,8 +15,18 @@ def redirectCentral = { RepositoryHandler repos ->
 }
 
 beforeSettings { settings ->
+    // Live: also applies to repositories the settings script adds.
+    redirectCentral(settings.pluginManagement.repositories)
+    redirectCentral(settings.buildscript.repositories)
+    redirectCentral(settings.dependencyResolutionManagement.repositories)
+}
+
+// After the settings script: an empty plugin repository list means "Gradle plugin
+// portal only", so keep the portal behind the mirror in that case.
+settingsEvaluated { settings ->
     def plugins = settings.pluginManagement.repositories
     if (plugins.findByName('MavenCentralMirror') == null) {
+        if (plugins.isEmpty()) plugins.gradlePluginPortal()
         def mirror = plugins.maven {
             name = 'MavenCentralMirror'
             url = mirrorUrl
@@ -24,9 +34,6 @@ beforeSettings { settings ->
         plugins.remove(mirror)
         plugins.addFirst(mirror)
     }
-    redirectCentral(plugins)
-    redirectCentral(settings.buildscript.repositories)
-    redirectCentral(settings.dependencyResolutionManagement.repositories)
 }
 
 allprojects {
