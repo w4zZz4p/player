@@ -10,9 +10,9 @@ import '../widgets/update_dialog.dart';
 import 'settings_screen.dart';
 
 /// Start page ("poster shelf"): category tabs, the title to continue, and a
-/// grid of the chosen category. Phones get a search field and chips; wide
-/// screens (TV) put the tabs, search and settings in one top bar. Typing in
-/// the search field shows the results in place of the grid.
+/// grid of the chosen category. On top: the search field with settings next
+/// to it, the category chips below. Typing in the search field shows the
+/// results in place of the grid.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -40,7 +40,6 @@ class _HomeScreenState extends State<HomeScreen> {
   // switches between the grid and the search results.
   final _barKey = GlobalKey();
   String? _submitted;
-  bool _tvSearchOpen = false;
 
   @override
   void initState() {
@@ -71,17 +70,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   bool get _searching => _searchCtl.text.trim().isNotEmpty;
 
-  void _openTvSearch() {
-    setState(() => _tvSearchOpen = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _searchFocus.requestFocus());
-  }
-
   void _closeSearch() {
     _searchCtl.clear();
     _searchFocus.unfocus();
     setState(() {
       _submitted = null;
-      _tvSearchOpen = false;
     });
   }
 
@@ -127,11 +120,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final history = path.isEmpty;
     final pad = wide ? 48.0 : 16.0;
     final resume = app.history.where((h) => app.progressFor(h.url) != null).take(10).toList();
-    final bar = KeyedSubtree(key: _barKey, child: wide ? _tvBar(pad) : _phoneBar(pad));
+    final bar = KeyedSubtree(key: _barKey, child: _bar(wide, pad));
 
     return PopScope(
       // Back first closes the search, then leaves the app.
-      canPop: !_searching && !_tvSearchOpen,
+      canPop: !_searching,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _closeSearch();
       },
@@ -170,31 +163,37 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _phoneBar(double pad) => Padding(
-        padding: EdgeInsets.fromLTRB(pad, 12, pad, 8),
+  /// Search field (as wide as it gets) with settings on the right, the
+  /// category chips below. Same on phones and TV, just larger on TV.
+  Widget _bar(bool wide, double pad) => Padding(
+        padding: EdgeInsets.fromLTRB(pad, wide ? 28 : 12, pad, wide ? 12 : 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(children: [
-              const Text('Rezka',
-                  style: TextStyle(
-                      fontSize: 24, fontWeight: FontWeight.w800, color: Palette.accent)),
-              const Spacer(),
-              _RoundIcon(icon: Icons.settings_outlined, tooltip: 'Settings', onTap: _openSettings),
+              Expanded(child: _searchField(large: wide)),
+              SizedBox(width: wide ? 16 : 10),
+              _RoundIcon(
+                  icon: Icons.settings_outlined,
+                  tooltip: 'Settings',
+                  onTap: _openSettings,
+                  size: wide ? 56 : 48),
             ]),
-            const SizedBox(height: 12),
-            _searchField(large: false),
             if (!_searching) ...[
-              const SizedBox(height: 12),
+              SizedBox(height: wide ? 16 : 12),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 clipBehavior: Clip.none,
                 child: Row(children: [
                   for (final (i, s) in HomeScreen.sections.indexed) ...[
-                    if (i > 0) const SizedBox(width: 6),
+                    if (i > 0) SizedBox(width: wide ? 8 : 6),
                     PillChip(
                       label: s.$1,
+                      large: wide,
                       selected: i == _section,
+                      // TV: start on the chips, not in the field (that
+                      // would pop up the keyboard).
+                      autofocus: wide && i == 0,
                       onTap: () => setState(() => _section = i),
                     ),
                   ],
@@ -203,43 +202,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ],
         ),
-      );
-
-  Widget _tvBar(double pad) => Padding(
-        padding: EdgeInsets.fromLTRB(pad, 28, pad, 12),
-        child: Row(children: [
-          const Text('Rezka',
-              style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: Palette.accent)),
-          const SizedBox(width: 32),
-          Expanded(
-            child: _tvSearchOpen
-                ? _searchField(large: true)
-                : SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    clipBehavior: Clip.none,
-                    child: Row(children: [
-                      for (final (i, s) in HomeScreen.sections.indexed) ...[
-                        if (i > 0) const SizedBox(width: 8),
-                        PillChip(
-                          label: s.$1,
-                          large: true,
-                          selected: i == _section,
-                          autofocus: i == 0,
-                          onTap: () => setState(() => _section = i),
-                        ),
-                      ],
-                    ]),
-                  ),
-          ),
-          const SizedBox(width: 16),
-          _tvSearchOpen
-              ? _RoundIcon(
-                  icon: Icons.close, tooltip: 'Close search', onTap: _closeSearch, size: 56)
-              : _RoundIcon(icon: Icons.search, tooltip: 'Search', onTap: _openTvSearch, size: 56),
-          const SizedBox(width: 12),
-          _RoundIcon(
-              icon: Icons.settings_outlined, tooltip: 'Settings', onTap: _openSettings, size: 56),
-        ]),
       );
 }
 
