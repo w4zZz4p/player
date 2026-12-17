@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
-import '../app_state.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/continue_carousel.dart';
 import '../widgets/search_results.dart';
-import '../widgets/tv_focus.dart';
 import '../widgets/update_dialog.dart';
 import 'settings_screen.dart';
 
@@ -127,7 +126,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final (label, path) = HomeScreen.sections[_section];
     final history = path.isEmpty;
     final pad = wide ? 48.0 : 16.0;
-    final resume = app.history.where((h) => app.progressFor(h.url) != null).take(2).toList();
+    final resume = app.history.where((h) => app.progressFor(h.url) != null).take(10).toList();
     final bar = KeyedSubtree(key: _barKey, child: wide ? _tvBar(pad) : _phoneBar(pad));
 
     return PopScope(
@@ -154,16 +153,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     bar,
                     if (resume.isNotEmpty && !history)
                       Padding(
-                        padding: EdgeInsets.fromLTRB(pad, wide ? 8 : 4, pad, 0),
-                        child: wide
-                            ? Row(children: [
-                                for (final (i, h) in resume.indexed) ...[
-                                  if (i > 0) const SizedBox(width: 20),
-                                  Expanded(child: _ContinueCard(item: h, wide: true)),
-                                ],
-                                if (resume.length == 1) const Spacer(),
-                              ])
-                            : _ContinueCard(item: resume.first, wide: false),
+                        padding: EdgeInsets.only(top: wide ? 8 : 4),
+                        child: ContinueCarousel(items: resume, wide: wide, pad: pad),
                       ),
                     Padding(
                       padding: EdgeInsets.fromLTRB(pad, wide ? 28 : 22, pad, wide ? 16 : 12),
@@ -269,78 +260,4 @@ class _RoundIcon extends StatelessWidget {
         ).copyWith(side: focusSide(color: Palette.accent)),
         icon: Icon(icon, size: size * 0.5, color: Palette.text),
       );
-}
-
-/// "Continue" card: poster, title (full), where you stopped.
-class _ContinueCard extends StatelessWidget {
-  final SearchItem item;
-  final bool wide;
-  const _ContinueCard({required this.item, required this.wide});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = app.progressFor(item.url);
-    return FocusRing(
-      radius: 18,
-      child: Material(
-        color: Palette.surface,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: () => openDetails(context, item),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(children: [
-              SizedBox(
-                width: wide ? 60 : 64,
-                height: wide ? 90 : 96,
-                child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8), child: Poster(url: item.image)),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('CONTINUE',
-                        style: TextStyle(
-                            fontSize: wide ? 14 : 12,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1,
-                            color: Palette.accent)),
-                    const SizedBox(height: 4),
-                    Text(item.title,
-                        style: TextStyle(
-                            fontSize: wide ? 22 : 17, fontWeight: FontWeight.w800, height: 1.2)),
-                    if (_where(p) case final w?) ...[
-                      const SizedBox(height: 4),
-                      Text(w,
-                          style: TextStyle(fontSize: wide ? 17 : 13, color: Palette.muted)),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Icon(Icons.play_circle_fill, size: wide ? 44 : 36, color: Palette.text),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
-
-  static String? _where(WatchProgress? p) {
-    if (p == null) return null;
-    final at = _clock(p.positionMs);
-    if (p.season != null && p.episode != null) {
-      return 'Season ${p.season} · Episode ${p.episode}${at == null ? '' : ' · $at'}';
-    }
-    return at == null ? null : 'Stopped at $at';
-  }
-
-  static String? _clock(int ms) {
-    if (ms < 60000) return null;
-    final m = ms ~/ 60000;
-    return m >= 60 ? '${m ~/ 60} h ${m % 60} min' : '$m min';
-  }
 }
