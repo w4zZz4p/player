@@ -5,14 +5,15 @@ import '../app_state.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/search_results.dart';
 import '../widgets/tv_focus.dart';
 import '../widgets/update_dialog.dart';
-import 'search_screen.dart';
 import 'settings_screen.dart';
 
 /// Start page ("poster shelf"): category tabs, the title to continue, and a
-/// grid of the chosen category. Phones get a search bar and chips; wide
-/// screens (TV) put the tabs, search and settings in one top bar.
+/// grid of the chosen category. Phones get a search field and chips; wide
+/// screens (TV) put the tabs, search and settings in one top bar. Typing in
+/// the search field shows the results in place of the grid.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -34,6 +35,14 @@ class _HomeScreenState extends State<HomeScreen> {
   String _sessionKey = '';
   int _historyRev = 0;
 
+  final _searchCtl = TextEditingController();
+  final _searchFocus = FocusNode();
+  // Keeps the bar (and its text field, with focus) alive when the body
+  // switches between the grid and the search results.
+  final _barKey = GlobalKey();
+  String? _submitted;
+  bool _tvSearchOpen = false;
+
   @override
   void initState() {
     super.initState();
@@ -49,6 +58,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     app.removeListener(_onApp);
+    _searchCtl.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -59,8 +70,53 @@ class _HomeScreenState extends State<HomeScreen> {
         _historyRev++;
       });
 
-  void _openSearch() =>
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchScreen()));
+  bool get _searching => _searchCtl.text.trim().isNotEmpty;
+
+  void _openTvSearch() {
+    setState(() => _tvSearchOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _searchFocus.requestFocus());
+  }
+
+  void _closeSearch() {
+    _searchCtl.clear();
+    _searchFocus.unfocus();
+    setState(() {
+      _submitted = null;
+      _tvSearchOpen = false;
+    });
+  }
+
+  Widget _searchField({required bool large}) => TextField(
+        controller: _searchCtl,
+        focusNode: _searchFocus,
+        textInputAction: TextInputAction.search,
+        style: TextStyle(fontSize: large ? 20 : 15),
+        decoration: InputDecoration(
+          hintText: 'Search films and series',
+          hintStyle: TextStyle(color: Palette.muted, fontSize: large ? 20 : 15),
+          prefixIcon: const Icon(Icons.search, color: Palette.muted),
+          suffixIcon: _searchCtl.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear',
+                  icon: const Icon(Icons.close, color: Palette.muted),
+                  onPressed: () {
+                    _searchCtl.clear();
+                    setState(() => _submitted = null);
+                    _searchFocus.requestFocus();
+                  },
+                ),
+          isDense: !large,
+          contentPadding: EdgeInsets.symmetric(vertical: large ? 16 : 14),
+          border: const OutlineInputBorder(
+              borderSide: BorderSide.none, borderRadius: BorderRadius.all(Radius.circular(28))),
+          focusedBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: large ? Colors.white : Palette.accent, width: 2),
+              borderRadius: const BorderRadius.all(Radius.circular(28))),
+        ),
+        onChanged: (_) => setState(() => _submitted = null),
+        onSubmitted: (q) => setState(() => _submitted = q.trim().isEmpty ? null : q.trim()),
+      );
 
   void _openSettings() =>
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
@@ -72,39 +128,52 @@ class _HomeScreenState extends State<HomeScreen> {
     final history = path.isEmpty;
     final pad = wide ? 48.0 : 16.0;
     final resume = app.history.where((h) => app.progressFor(h.url) != null).take(2).toList();
+    final bar = KeyedSubtree(key: _barKey, child: wide ? _tvBar(pad) : _phoneBar(pad));
 
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: PagedGrid(
-          key: ValueKey('$_sessionKey|$path|${history ? _historyRev : 0}'),
-          loader: (page) async => history
-              ? (page == 1 ? app.history : <SearchItem>[])
-              : app.session.browse(path, page),
-          verifyUrl: history ? null : '${app.origin}$path',
-          header: [
-            wide ? _tvBar(pad) : _phoneBar(pad),
-            if (resume.isNotEmpty && !history)
-              Padding(
-                padding: EdgeInsets.fromLTRB(pad, wide ? 8 : 4, pad, 0),
-                child: wide
-                    ? Row(children: [
-                        for (final (i, h) in resume.indexed) ...[
-                          if (i > 0) const SizedBox(width: 20),
-                          Expanded(child: _ContinueCard(item: h, wide: true)),
-                        ],
-                        if (resume.length == 1) const Spacer(),
-                      ])
-                    : _ContinueCard(item: resume.first, wide: false),
-              ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(pad, wide ? 28 : 22, pad, wide ? 16 : 12),
-              child: Text(
-                history ? 'History' : (_section == 0 ? 'New releases' : label),
-                style: TextStyle(fontSize: wide ? 26 : 18, fontWeight: FontWeight.w800),
-              ),
-            ),
-          ],
+    return PopScope(
+      // Back first closes the search, then leaves the app.
+      canPop: !_searching && !_tvSearchOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _closeSearch();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          bottom: false,
+          child: _searching
+              ? Column(children: [
+                  bar,
+                  Expanded(child: SearchResults(query: _searchCtl.text, submitted: _submitted)),
+                ])
+              : PagedGrid(
+                  key: ValueKey('$_sessionKey|$path|${history ? _historyRev : 0}'),
+                  loader: (page) async => history
+                      ? (page == 1 ? app.history : <SearchItem>[])
+                      : app.session.browse(path, page),
+                  verifyUrl: history ? null : '${app.origin}$path',
+                  header: [
+                    bar,
+                    if (resume.isNotEmpty && !history)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(pad, wide ? 8 : 4, pad, 0),
+                        child: wide
+                            ? Row(children: [
+                                for (final (i, h) in resume.indexed) ...[
+                                  if (i > 0) const SizedBox(width: 20),
+                                  Expanded(child: _ContinueCard(item: h, wide: true)),
+                                ],
+                                if (resume.length == 1) const Spacer(),
+                              ])
+                            : _ContinueCard(item: resume.first, wide: false),
+                      ),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(pad, wide ? 28 : 22, pad, wide ? 16 : 12),
+                      child: Text(
+                        history ? 'History' : (_section == 0 ? 'New releases' : label),
+                        style: TextStyle(fontSize: wide ? 26 : 18, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ),
         ),
       ),
     );
@@ -123,42 +192,24 @@ class _HomeScreenState extends State<HomeScreen> {
               _RoundIcon(icon: Icons.settings_outlined, tooltip: 'Settings', onTap: _openSettings),
             ]),
             const SizedBox(height: 12),
-            FocusRing(
-              radius: 24,
-              child: Material(
-                color: Palette.surface,
-                shape: const StadiumBorder(),
-                child: InkWell(
-                  customBorder: const StadiumBorder(),
-                  onTap: _openSearch,
-                  child: const SizedBox(
-                    height: 48,
-                    child: Row(children: [
-                      SizedBox(width: 16),
-                      Icon(Icons.search, color: Palette.muted),
-                      SizedBox(width: 10),
-                      Text('Search films and series',
-                          style: TextStyle(color: Palette.muted, fontSize: 15)),
-                    ]),
-                  ),
-                ),
+            _searchField(large: false),
+            if (!_searching) ...[
+              const SizedBox(height: 12),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                child: Row(children: [
+                  for (final (i, s) in HomeScreen.sections.indexed) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    PillChip(
+                      label: s.$1,
+                      selected: i == _section,
+                      onTap: () => setState(() => _section = i),
+                    ),
+                  ],
+                ]),
               ),
-            ),
-            const SizedBox(height: 12),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              child: Row(children: [
-                for (final (i, s) in HomeScreen.sections.indexed) ...[
-                  if (i > 0) const SizedBox(width: 6),
-                  PillChip(
-                    label: s.$1,
-                    selected: i == _section,
-                    onTap: () => setState(() => _section = i),
-                  ),
-                ],
-              ]),
-            ),
+            ],
           ],
         ),
       );
@@ -170,25 +221,30 @@ class _HomeScreenState extends State<HomeScreen> {
               style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: Palette.accent)),
           const SizedBox(width: 32),
           Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              child: Row(children: [
-                for (final (i, s) in HomeScreen.sections.indexed) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  PillChip(
-                    label: s.$1,
-                    large: true,
-                    selected: i == _section,
-                    autofocus: i == 0,
-                    onTap: () => setState(() => _section = i),
+            child: _tvSearchOpen
+                ? _searchField(large: true)
+                : SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    clipBehavior: Clip.none,
+                    child: Row(children: [
+                      for (final (i, s) in HomeScreen.sections.indexed) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        PillChip(
+                          label: s.$1,
+                          large: true,
+                          selected: i == _section,
+                          autofocus: i == 0,
+                          onTap: () => setState(() => _section = i),
+                        ),
+                      ],
+                    ]),
                   ),
-                ],
-              ]),
-            ),
           ),
           const SizedBox(width: 16),
-          _RoundIcon(icon: Icons.search, tooltip: 'Search', onTap: _openSearch, size: 56),
+          _tvSearchOpen
+              ? _RoundIcon(
+                  icon: Icons.close, tooltip: 'Close search', onTap: _closeSearch, size: 56)
+              : _RoundIcon(icon: Icons.search, tooltip: 'Search', onTap: _openTvSearch, size: 56),
           const SizedBox(width: 12),
           _RoundIcon(
               icon: Icons.settings_outlined, tooltip: 'Settings', onTap: _openSettings, size: 56),
