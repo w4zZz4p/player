@@ -1,7 +1,8 @@
 # Flutter + Android SDK toolchain for building the APK.
 # amd64 image: Android's aapt2 / Flutter's gen_snapshot ship as x86_64 Linux
-# binaries only, so on Apple Silicon this runs under emulation.
-FROM --platform=linux/amd64 ghcr.io/cirruslabs/flutter:3.44.0
+# binaries only, so on Apple Silicon this runs under emulation (build.sh passes
+# --platform linux/amd64).
+FROM ghcr.io/cirruslabs/flutter:3.44.0
 
 ENV PUB_CACHE=/cache/pub \
     GRADLE_USER_HOME=/cache/gradle \
