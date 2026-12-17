@@ -7,6 +7,7 @@ import '../updater.dart';
 import '../widgets/update_dialog.dart';
 import '../widgets/common.dart';
 import '../widgets/tv_focus.dart';
+import '../widgets/tv_text_field.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -31,8 +32,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Log in'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: email, decoration: const InputDecoration(labelText: 'Login / e-mail')),
-          TextField(
+          TvTextField(controller: email, decoration: const InputDecoration(labelText: 'Login / e-mail')),
+          TvTextField(
             controller: pass,
             obscureText: true,
             decoration: const InputDecoration(labelText: 'Password'),
@@ -61,8 +62,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Set account cookies'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: id, decoration: const InputDecoration(labelText: 'dle_user_id')),
-          TextField(controller: hash, decoration: const InputDecoration(labelText: 'dle_password')),
+          TvTextField(controller: id, decoration: const InputDecoration(labelText: 'dle_user_id')),
+          TvTextField(controller: hash, decoration: const InputDecoration(labelText: 'dle_password')),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -87,8 +88,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           children: [
             Text('Mirror', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            TextField(
+            TvTextField(
               controller: _origin,
+              title: 'Mirror',
               keyboardType: TextInputType.url,
               decoration: InputDecoration(
                 border: const OutlineInputBorder(),
@@ -184,7 +186,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const Divider(height: 32),
             Text('Translators priority', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            TextField(
+            TvTextField(
               controller: _prio,
               decoration: const InputDecoration(
                 labelText: 'Preferred translator ids (comma separated)',
@@ -192,7 +194,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            TextField(
+            TvTextField(
               controller: _nonPrio,
               decoration: const InputDecoration(
                 labelText: 'Least preferred translator ids',

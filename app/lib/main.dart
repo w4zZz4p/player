@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'app_state.dart';
+import 'native.dart';
 import 'native_player.dart';
 import 'theme.dart';
 import 'screens/home_screen.dart';
@@ -78,7 +79,8 @@ class _Startup extends StatefulWidget {
 class _StartupState extends State<_Startup> {
   late Future<void> _init = _start();
 
-  Future<void> _start() => app.init().timeout(const Duration(seconds: 15));
+  Future<void> _start() =>
+      Future.wait([app.init(), Native.detectTv()]).timeout(const Duration(seconds: 15));
 
   @override
   Widget build(BuildContext context) {

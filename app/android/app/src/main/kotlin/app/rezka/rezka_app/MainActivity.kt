@@ -1,6 +1,16 @@
 package app.rezka.rezka_app
 
+import android.app.AlertDialog
+import android.app.UiModeManager
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -147,6 +157,61 @@ class MainActivity : FlutterActivity() {
         return null
     }
 
+    private fun isTv(): Boolean {
+        val ui = getSystemService(UI_MODE_SERVICE) as? UiModeManager
+        return ui?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+
+    /**
+     * Asks for text in a native dialog with a plain EditText. Flutter's own
+     * TextField can't be typed into with the remote on some TVs (TCL …): the
+     * on-screen keyboard shows but never gets the D-pad (flutter#154924).
+     * Replies with the text, or null when cancelled.
+     */
+    private fun textInput(
+        title: String, text: String, obscure: Boolean, keyboard: String,
+        result: MethodChannel.Result,
+    ) {
+        var replied = false
+        fun reply(v: String?) { if (!replied) { replied = true; result.success(v) } }
+
+        val edit = EditText(this).apply {
+            setSingleLine(true)
+            setText(text)
+            setSelection(text.length)
+            inputType = InputType.TYPE_CLASS_TEXT or when {
+                obscure -> InputType.TYPE_TEXT_VARIATION_PASSWORD
+                keyboard == "url" -> InputType.TYPE_TEXT_VARIATION_URI
+                else -> 0
+            }
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_FULLSCREEN
+        }
+        val pad = (24 * resources.displayMetrics.density).toInt()
+        val box = FrameLayout(this).apply {
+            setPadding(pad, pad / 2, pad, 0)
+            addView(edit)
+        }
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(title)
+            .setView(box)
+            .setPositiveButton(android.R.string.ok) { _, _ -> reply(edit.text.toString()) }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> reply(null) }
+            .setOnDismissListener { reply(null) }
+            .create()
+        edit.setOnEditorActionListener { _, actionId, ev ->
+            val enter = ev != null && ev.keyCode == KeyEvent.KEYCODE_ENTER && ev.action == KeyEvent.ACTION_DOWN
+            if (actionId != EditorInfo.IME_NULL || enter) {
+                reply(edit.text.toString())
+                dialog.dismiss()
+                true
+            } else false
+        }
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.show()
+        edit.requestFocus()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rezka/native")
@@ -228,6 +293,15 @@ class MainActivity : FlutterActivity() {
                             result.error("INSTALL_FAILED", e.message, null)
                         }
                     }
+                    "isTv" -> result.success(isTv())
+                    // TV: native text input dialog (see lib/widgets/tv_text_field.dart).
+                    "textInput" -> textInput(
+                        call.argument<String>("title") ?: "",
+                        call.argument<String>("text") ?: "",
+                        call.argument<Boolean>("obscure") == true,
+                        call.argument<String>("keyboard") ?: "text",
+                        result,
+                    )
                     else -> result.notImplemented()
                 }
             }

@@ -5,6 +5,27 @@ class Native {
   static const _ch = MethodChannel('rezka/native');
   static MethodChannel get channel => _ch;
 
+  /// Running on a TV (leanback / television UI mode). Set by [detectTv].
+  static bool isTv = false;
+
+  static Future<void> detectTv() async {
+    try {
+      isTv = await _ch.invokeMethod<bool>('isTv') ?? false;
+    } catch (_) {
+      isTv = false;
+    }
+  }
+
+  /// Native text input dialog (TV). Returns null when cancelled.
+  static Future<String?> textInput({
+    required String title,
+    required String text,
+    bool obscure = false,
+    String keyboard = 'text',
+  }) =>
+      _ch.invokeMethod<String>('textInput',
+          {'title': title, 'text': text, 'obscure': obscure, 'keyboard': keyboard});
+
   /// All cookies (incl. HttpOnly) the WebView holds for [url].
   static Future<String> getCookies(String url) async =>
       (await _ch.invokeMethod<String>('getCookies', {'url': url})) ?? '';

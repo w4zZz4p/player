@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/continue_carousel.dart';
 import '../widgets/search_results.dart';
+import '../widgets/tv_text_field.dart';
 import '../widgets/update_dialog.dart';
 import 'settings_screen.dart';
 
@@ -78,7 +79,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Widget _searchField({required bool large}) => TextField(
+  Widget _searchField({required bool large}) => TvTextField(
         controller: _searchCtl,
         focusNode: _searchFocus,
         textInputAction: TextInputAction.search,
