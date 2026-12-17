@@ -39,6 +39,12 @@ class MainActivity : FlutterActivity() {
 
     private var playerOpened = false
 
+    private val inlineEdit = InlineEdit(
+        this,
+        { channel },
+        { findViewById<View>(FlutterActivity.FLUTTER_VIEW_ID) },
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Dbg.log("Main onCreate build=${Dbg.BUILD}")
@@ -294,6 +300,18 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "isTv" -> result.success(isTv())
+                    // TV: native EditText over a Flutter text field (InlineEdit.kt).
+                    "editStart" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        inlineEdit.start(call.arguments as? Map<String, Any?> ?: emptyMap())
+                        result.success(null)
+                    }
+                    "editMove" -> { inlineEdit.move(call.argument<Any>("rect")); result.success(null) }
+                    "editSetText" -> {
+                        inlineEdit.setText(call.argument<String>("text") ?: "")
+                        result.success(null)
+                    }
+                    "editStop" -> { inlineEdit.finish(submitted = false, notify = false); result.success(null) }
                     // TV: native text input dialog (see lib/widgets/tv_text_field.dart).
                     "textInput" -> textInput(
                         call.argument<String>("title") ?: "",

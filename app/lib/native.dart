@@ -16,6 +16,40 @@ class Native {
     }
   }
 
+  /// Receives "editChanged" / "editDone" from the native inline editor
+  /// (set by the TvTextField being edited).
+  static Future<dynamic> Function(MethodCall call)? editHandler;
+
+  static Future<dynamic> handleEditCall(MethodCall call) async => editHandler?.call(call);
+
+  /// Native inline editor over a Flutter text field (TV); see InlineEdit.kt.
+  /// [rect] is left, top, width, height in physical pixels.
+  static Future<void> editStart({
+    required List<int> rect,
+    required String text,
+    required double fontSize,
+    required int color,
+    bool obscure = false,
+    String keyboard = 'text',
+    String action = 'done',
+  }) =>
+      _ch.invokeMethod('editStart', {
+        'rect': rect,
+        'text': text,
+        'fontSize': fontSize,
+        'color': color,
+        'obscure': obscure,
+        'keyboard': keyboard,
+        'action': action,
+      });
+
+  static Future<void> editMove(List<int> rect) => _ch.invokeMethod('editMove', {'rect': rect});
+
+  static Future<void> editSetText(String text) =>
+      _ch.invokeMethod('editSetText', {'text': text});
+
+  static Future<void> editStop() => _ch.invokeMethod('editStop');
+
   /// Native text input dialog (TV). Returns null when cancelled.
   static Future<String?> textInput({
     required String title,

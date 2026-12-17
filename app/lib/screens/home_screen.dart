@@ -82,6 +82,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _searchField({required bool large}) => TvTextField(
         controller: _searchCtl,
         focusNode: _searchFocus,
+        // TV: type right in the field with the TV's own keyboard.
+        inline: true,
         textInputAction: TextInputAction.search,
         style: TextStyle(fontSize: large ? 20 : 15),
         decoration: InputDecoration(

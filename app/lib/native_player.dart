@@ -39,6 +39,7 @@ class NativePlayer {
   }
 
   static Future<dynamic> _handle(MethodCall call) async {
+    if (call.method.startsWith('edit')) return Native.handleEditCall(call);
     final s = _session;
     if (s == null) return null;
     final args = call.arguments;
